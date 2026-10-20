@@ -1,0 +1,15 @@
+# Build artifacts
+dist/
+node_modules/
+.tooling/
+
+# Local env
+.env
+.env.local
+.env.*.local
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.log

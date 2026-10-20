@@ -1,0 +1,35 @@
+# Render blueprint for the HisabKora API.
+#
+# Deployable from the Render dashboard ("New → Blueprint") once the repo is
+# connected, or via CLI:
+#   render blueprint launch
+#
+# `DATABASE_URL` and `JWT_SECRET` are deliberately left as manual secrets — the
+# blueprint cannot inject a Neon URL before that project exists, and a JWT secret
+# baked into git is a secret in git.
+services:
+  - type: web
+    name: hisabkora-api
+    runtime: docker
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
+    plan: free
+    region: oregon
+    # Fastify's own readiness endpoint, hit through Render's router.
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "3000"
+      - key: LOG_LEVEL
+        value: info
+      - key: DATABASE_URL
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      # Add your Vercel origin once the web deploy exists.
+      - key: CORS_ORIGINS
+        value: http://localhost:5173

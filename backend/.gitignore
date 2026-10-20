@@ -1,0 +1,15 @@
+# Build artefacts and local secrets — never committed.
+dist/
+node_modules/
+.env
+.env.*
+!.env.example
+
+# Test output
+coverage/
+
+# OS / IDE
+.DS_Store
+*.log
+.idea/
+.vscode/

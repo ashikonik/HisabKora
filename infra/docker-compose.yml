@@ -1,0 +1,80 @@
+# HisabKora local development stack.
+#
+#   docker compose up --build
+#
+# Brings up Postgres + the backend API + the nginx-served web dashboard.
+# The Android app talks to the host's localhost (10.0.2.2 on the emulator)
+# when sync is explicitly enabled — it is never required.
+#
+# Volume `pgdata` persists the DB across container restarts so you don't
+# lose test accounts between dev sessions.
+name: hisabkora
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: hisabkora
+      POSTGRES_PASSWORD: hisabkora
+      POSTGRES_DB: hisabkora
+    # Host port 55432 by default (override HOST_PG_PORT=5432 to match a clean
+    # dev box). Local dev commonly hits 5432 with another stack already —
+    # using an off-default here keeps the hisabkora stack drop-in.
+    ports:
+      - "${HOST_PG_PORT:-55432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hisabkora -d hisabkora"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  api:
+    build:
+      context: ../backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "3000"
+      DATABASE_URL: postgres://hisabkora:hisabkora@postgres:5432/hisabkora
+      JWT_SECRET: ${HISABKORA_JWT_SECRET:-dev-only-change-me-for-prod-please-do-not-ship}
+      LOG_LEVEL: info
+      CORS_ORIGINS: ${HISABKORA_CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
+    ports:
+      - "3000:3000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/v1/health > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+  web:
+    build:
+      context: ../web
+      dockerfile: Dockerfile
+      args:
+        # Baked into the bundle at build time. The browser calls the API
+        # on the host's published port, so this is the host URL, not the
+        # compose-network name.
+        VITE_API_URL: ${HISABKORA_API_URL:-http://localhost:3000}
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${HOST_WEB_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1/ > /dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+
+volumes:
+  pgdata:
