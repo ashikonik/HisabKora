@@ -25,6 +25,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.util.UUID
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class EntryViewModelTest {
 
     private lateinit var repo: FakeTransactionRepository
@@ -54,7 +55,7 @@ class EntryViewModelTest {
         viewModel.onMerchantChange("Groceries")
         viewModel.onSave()
 
-        val mask = viewModel.state.value.errors.bit
+        val mask = viewModel.state.value.errors
         assertTrue(EntryUiState.Errors.isActive(mask, EntryUiState.Errors.AMOUNT_REQUIRED))
         assertEquals(0, repo.addCallCount)
     }
@@ -66,7 +67,7 @@ class EntryViewModelTest {
         viewModel.onSave()
         assertTrue(
             EntryUiState.Errors.isActive(
-                viewModel.state.value.errors.bit,
+                viewModel.state.value.errors,
                 EntryUiState.Errors.AMOUNT_INVALID,
             ),
         )
@@ -79,7 +80,7 @@ class EntryViewModelTest {
         viewModel.onSave()
         assertTrue(
             EntryUiState.Errors.isActive(
-                viewModel.state.value.errors.bit,
+                viewModel.state.value.errors,
                 EntryUiState.Errors.MERCHANT_REQUIRED,
             ),
         )
@@ -122,7 +123,7 @@ class EntryViewModelTest {
 
         assertTrue(
             EntryUiState.Errors.isActive(
-                viewModel.state.value.errors.bit,
+                viewModel.state.value.errors,
                 EntryUiState.Errors.SAVE_FAILED,
             ),
         )

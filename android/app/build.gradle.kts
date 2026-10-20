@@ -12,7 +12,8 @@ android {
 
     defaultConfig {
         applicationId = "com.hisabkora.app"
-        minSdk = 26                   # Android 8.0 — covers >99% of active BD devices
+        // Android 8.0 — covers >99% of active BD devices
+        minSdk = 26
         targetSdk = 34
         versionCode = 1
         versionName = "0.1.0"
@@ -28,7 +29,8 @@ android {
             isDebuggable = true
         }
         release {
-            isMinifyEnabled = false   # enable R8 in a later slice
+            // enable R8 in a later slice
+            isMinifyEnabled = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -93,6 +95,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.androidx.room.testing)
     testImplementation(libs.androidx.arch.core.testing)
+    testImplementation(libs.androidx.test.core)
     testImplementation(libs.robolectric)
 
     // Instrumented tests

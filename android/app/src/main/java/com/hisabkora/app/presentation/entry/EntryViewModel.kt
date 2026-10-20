@@ -34,13 +34,13 @@ class EntryViewModel @Inject constructor(
     val events: StateFlow<EntryEvent?> = _events.asStateFlow()
 
     fun onKindChange(kind: EntryUiState.Kind) =
-        _state.update { it.copy(kind = kind, errors = EntryUiState.Errors.NONE) }
+        _state.update { it.copy(kind = kind, errors = EntryUiState.Errors.none()) }
 
     fun onAmountChange(text: String) =
-        _state.update { it.copy(amountText = text, errors = EntryUiState.Errors.NONE) }
+        _state.update { it.copy(amountText = text, errors = EntryUiState.Errors.none()) }
 
     fun onMerchantChange(text: String) =
-        _state.update { it.copy(merchant = text, errors = EntryUiState.Errors.NONE) }
+        _state.update { it.copy(merchant = text, errors = EntryUiState.Errors.none()) }
 
     fun onNoteChange(text: String) =
         _state.update { it.copy(note = text) }
@@ -61,7 +61,7 @@ class EntryViewModel @Inject constructor(
         if (merchant.isEmpty()) errs += EntryUiState.Errors.MERCHANT_REQUIRED
 
         if (errs.isNotEmpty()) {
-            _state.update { it.copy(errors = EntryUiState.Errors.set(*errs.toTypedArray())) }
+            _state.update { it.copy(errors = EntryUiState.Errors.of(*errs.toTypedArray())) }
             return
         }
         requireNotNull(amount) { "amount validated above" }
@@ -78,8 +78,8 @@ class EntryViewModel @Inject constructor(
             )
             _state.update { current ->
                 result.fold(
-                    onSuccess = { current.copy(isSaving = false, errors = EntryUiState.Errors.NONE) },
-                    onFailure = { current.copy(isSaving = false, errors = EntryUiState.Errors.set(EntryUiState.Errors.SAVE_FAILED)) },
+                    onSuccess = { current.copy(isSaving = false, errors = EntryUiState.Errors.none()) },
+                    onFailure = { current.copy(isSaving = false, errors = EntryUiState.Errors.of(EntryUiState.Errors.SAVE_FAILED)) },
                 )
             }
             result.onSuccess { _events.value = EntryEvent.Saved }

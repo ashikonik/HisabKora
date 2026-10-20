@@ -12,7 +12,8 @@ data class EntryUiState(
     val merchant: String = "",
     val note: String = "",
     val isSaving: Boolean = false,
-    val errors: Errors = Errors.NONE,
+    /** Bitmask of active [Errors]; use [Errors.of] and [Errors.isActive]. */
+    val errors: Int = Errors.NONE.bit,
 ) {
     enum class Kind { INCOME, EXPENSE }
 
@@ -28,7 +29,9 @@ data class EntryUiState(
         SAVE_FAILED(1 shl 3);
 
         companion object {
-            fun set(vararg active: Errors): Int = active.fold(0) { acc, e -> acc or e.bit }
+            fun none(): Int = NONE.bit
+            fun of(vararg active: Errors): Int = active.fold(0) { acc, e -> acc or e.bit }
+            fun clear(): Int = NONE.bit
             fun isActive(mask: Int, e: Errors): Boolean = (mask and e.bit) != 0
         }
     }

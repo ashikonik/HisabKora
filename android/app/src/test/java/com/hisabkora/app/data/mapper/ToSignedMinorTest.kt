@@ -23,9 +23,10 @@ class ToSignedMinorTest {
 
     @Test
     fun `sub-paisa precision rounds to nearest paisa`() {
-        // 0.005 taka = half a paisa. Rounded half-up = 1 paisa = 100 minor.
-        // 0.004 taka = below half, rounds to 0 paisa? actually 0.004*100 = 0.4 → 0 paisa.
-        assertEquals(100L, toSignedMinor(BigDecimal("0.005"), TransactionKind.INCOME))
+        // amountMinor is in PAISA: 1 taka = 100 paisa, so 1 paisa = 1 minor unit.
+        // 0.005 taka = 0.5 paisa → HALF_UP rounds to 1 paisa.
+        // 0.004 taka = 0.4 paisa → rounds down to 0 paisa.
+        assertEquals(1L, toSignedMinor(BigDecimal("0.005"), TransactionKind.INCOME))
         assertEquals(0L, toSignedMinor(BigDecimal("0.004"), TransactionKind.INCOME))
     }
 }

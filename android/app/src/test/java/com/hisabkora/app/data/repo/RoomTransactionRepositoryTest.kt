@@ -50,7 +50,7 @@ class RoomTransactionRepositoryTest {
     fun `balance sums signed amounts so incomes add and expenses subtract`() = runTest {
         repo.add(TransactionKind.INCOME, BigDecimal("250.00"), "Salary", null, Instant.parse("2026-10-01T00:00:00Z")).getOrThrow()
         repo.add(TransactionKind.EXPENSE, BigDecimal("40.75"), "Groceries", null, Instant.parse("2026-10-02T00:00:00Z")).getOrThrow()
-        repo.add(TransactionKind.EXPENSE, BigDecimal("9.25"), "Tea", null, Instant.parse("2026-10-03T00:00:00Z")).getOrThrow())
+        repo.add(TransactionKind.EXPENSE, BigDecimal("9.25"), "Tea", null, Instant.parse("2026-10-03T00:00:00Z")).getOrThrow()
 
         // 25000 - 4075 - 925 = 20000 minor = ৳200.00
         assertEquals(20_000L, repo.observeBalance().first())

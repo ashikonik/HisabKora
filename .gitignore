@@ -8,6 +8,9 @@ android/local.properties
 android/captures/
 android/.cxx/
 android/*.iml
+
+# Gradle downloads and local tool installs
+.tooling/
 android/.idea/
 android/.kotlin/
 
