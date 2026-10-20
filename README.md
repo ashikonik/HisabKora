@@ -12,8 +12,27 @@ specs are kept under `docs/` for historical reference.
 
 ## Status
 
-End-to-end MVP build. See `docs/PLAN.md` for the full plan and the slice-by-slice
-delivery order.
+End-to-end MVP build, delivered as thin vertical slices. See `docs/PLAN.md` for the
+full plan and `android/README.md` for module detail.
+
+| Slice | Scope | State |
+|-------|-------|-------|
+| 1 | Manual entry → Room → dashboard | code complete, not yet compiled |
+| 2 | Receipt OCR (CameraX + ML Kit) | not started |
+| 3 | Backend + sync (offline-first) | not started |
+| 4 | SMS auto-capture (sideload-only) | not started |
+| 5 | Web dashboard | not started |
+| 6 | Free-tier deploy | not started |
+
+**Slice 1 is unverified by Gradle** — the Android SDK isn't installed on the build
+host yet. To build and test:
+
+```sh
+bash scripts/install-android-toolchain.sh
+source ~/.config/hisabkora-android-env.sh
+cd android && gradle wrapper --gradle-version 8.7
+./gradlew :app:assembleDebug :app:testDebugUnitTest
+```
 
 ## Project layout
 
