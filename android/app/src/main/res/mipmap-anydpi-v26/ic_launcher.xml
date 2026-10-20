@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Adaptive icon: keeps the launcher icon legible on every Android skin.
+     Slice 1 ships placeholders; a real icon is authored in a later UI slice. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/hisabkora_seed" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>

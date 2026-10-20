@@ -1,0 +1,192 @@
+package com.hisabkora.app.presentation.entry
+
+import com.hisabkora.app.domain.model.Transaction
+import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.repo.TransactionRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.math.BigDecimal
+import java.time.Clock
+import java.time.Instant
+import java.time.ZoneOffset
+import java.util.UUID
+
+class EntryViewModelTest {
+
+    private lateinit var repo: FakeTransactionRepository
+    private lateinit var viewModel: EntryViewModel
+    private val testDispatcher: TestDispatcher = StandardTestDispatcher()
+    private val fixedInstant = Instant.parse("2026-10-21T12:00:00Z")
+    private val fixedClock: Clock = Clock.fixed(fixedInstant, ZoneOffset.UTC)
+
+    @Before
+    fun setUp() {
+        // ViewModel scope launches on Dispatchers.Main; swap it for the test
+        // dispatcher so viewModelScope work is deterministic and advances
+        // only under advanceUntilIdle().
+        Dispatchers.setMain(testDispatcher)
+        repo = FakeTransactionRepository()
+        viewModel = EntryViewModel(repo, fixedClock)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
+
+    @Test
+    fun `blank amount triggers AMOUNT_REQUIRED and does not call repo`() = runTest {
+        viewModel.onAmountChange("")
+        viewModel.onMerchantChange("Groceries")
+        viewModel.onSave()
+
+        val mask = viewModel.state.value.errors.bit
+        assertTrue(EntryUiState.Errors.isActive(mask, EntryUiState.Errors.AMOUNT_REQUIRED))
+        assertEquals(0, repo.addCallCount)
+    }
+
+    @Test
+    fun `zero or negative amount triggers AMOUNT_INVALID`() = runTest {
+        viewModel.onAmountChange("0")
+        viewModel.onMerchantChange("Groceries")
+        viewModel.onSave()
+        assertTrue(
+            EntryUiState.Errors.isActive(
+                viewModel.state.value.errors.bit,
+                EntryUiState.Errors.AMOUNT_INVALID,
+            ),
+        )
+    }
+
+    @Test
+    fun `blank merchant triggers MERCHANT_REQUIRED`() = runTest {
+        viewModel.onAmountChange("100")
+        viewModel.onMerchantChange("   ")
+        viewModel.onSave()
+        assertTrue(
+            EntryUiState.Errors.isActive(
+                viewModel.state.value.errors.bit,
+                EntryUiState.Errors.MERCHANT_REQUIRED,
+            ),
+        )
+    }
+
+    @Test
+    fun `valid income save calls repo with INCOME and fixed clock timestamp`() = runTest(testDispatcher) {
+        viewModel.onKindChange(EntryUiState.Kind.INCOME)
+        viewModel.onAmountChange("250.50")
+        viewModel.onMerchantChange("Salary")
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        val call = repo.lastAdd
+        assertEquals(TransactionKind.INCOME, call?.kind)
+        assertEquals(0, BigDecimal("250.50").compareTo(call?.amount))
+        assertEquals("Salary", call?.merchant)
+        assertEquals(fixedInstant, call?.occurredAt)
+        assertTrue(viewModel.events.value is EntryEvent.Saved)
+    }
+
+    @Test
+    fun `note is normalised to null when blank`() = runTest(testDispatcher) {
+        viewModel.onAmountChange("10")
+        viewModel.onMerchantChange("Tea")
+        viewModel.onNoteChange("   ")
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertEquals(null, repo.lastAdd?.note)
+    }
+
+    @Test
+    fun `repo failure surfaces SAVE_FAILED`() = runTest(testDispatcher) {
+        repo.failNext = true
+        viewModel.onAmountChange("10")
+        viewModel.onMerchantChange("Tea")
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertTrue(
+            EntryUiState.Errors.isActive(
+                viewModel.state.value.errors.bit,
+                EntryUiState.Errors.SAVE_FAILED,
+            ),
+        )
+        assertFalse(viewModel.state.value.isSaving)
+    }
+}
+
+/**
+ * Minimal in-memory fake. Enough surface for EntryViewModel without pulling
+ * in MockK — the interface is small, and a hand-written fake is easier to
+ * read than a mock with relaxed answers.
+ */
+private class FakeTransactionRepository : TransactionRepository {
+    var addCallCount = 0
+        private set
+    var failNext = false
+    var lastAdd: AddCall? = null
+        private set
+
+    data class AddCall(
+        val kind: TransactionKind,
+        val amount: BigDecimal,
+        val merchant: String,
+        val note: String?,
+        val occurredAt: Instant,
+    )
+
+    private val store = MutableStateFlow<List<Transaction>>(emptyList())
+
+    override fun observeAll(): Flow<List<Transaction>> = store
+
+    override fun observeBalance(): Flow<Long> =
+        store.map { list -> list.sumOf { if (it.kind == TransactionKind.INCOME) it.amountMinor else -it.amountMinor } }
+
+    override suspend fun add(
+        kind: TransactionKind,
+        amount: BigDecimal,
+        merchant: String,
+        note: String?,
+        occurredAt: Instant,
+    ): Result<Transaction> {
+        addCallCount++
+        lastAdd = AddCall(kind, amount, merchant, note, occurredAt)
+        if (failNext) {
+            failNext = false
+            return Result.failure(IllegalStateException("disk full"))
+        }
+        val txn = Transaction(
+            id = UUID.randomUUID(),
+            kind = kind,
+            amountMinor = amount.movePointRight(2).longValueExact(),
+            currency = "BDT",
+            merchant = merchant,
+            note = note,
+            occurredAt = occurredAt,
+        )
+        store.value = store.value + txn
+        return Result.success(txn)
+    }
+
+    override suspend fun delete(id: UUID): Result<Unit> {
+        store.value = store.value.filterNot { it.id == id }
+        return Result.success(Unit)
+    }
+
+    override suspend fun getById(id: UUID): Transaction? = store.value.firstOrNull { it.id == id }
+}

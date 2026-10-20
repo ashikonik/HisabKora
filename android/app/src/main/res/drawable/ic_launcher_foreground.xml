@@ -1,0 +1,11 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylised ledger book glyph: two stacked horizontal lines + a Tamil/BD
+         "hisab" mark. Single colour, single path: low memory, looks intentional. -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,40 H78 V46 H30 Z M30,52 H78 V58 H30 Z M30,64 H62 V70 H30 Z" />
+</vector>

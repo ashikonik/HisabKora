@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">HisabKora</string>
+
+    <!-- Dashboard -->
+    <string name="dashboard_title">HisabKora</string>
+    <string name="dashboard_empty">No transactions yet. Tap + to add one.</string>
+    <string name="dashboard_total_label">Total</string>
+    <string name="dashboard_balance_label">Balance</string>
+
+    <!-- Manual entry -->
+    <string name="entry_title">New transaction</string>
+    <string name="entry_kind_income">Income</string>
+    <string name="entry_kind_expense">Expense</string>
+    <string name="entry_label_amount">Amount</string>
+    <string name="entry_label_merchant">Merchant / source</string>
+    <string name="entry_label_note">Note (optional)</string>
+    <string name="entry_action_save">Save</string>
+    <string name="entry_action_cancel">Cancel</string>
+    <string name="entry_error_amount_required">Enter an amount</string>
+    <string name="entry_error_amount_invalid">Amount must be a positive number</string>
+
+    <!-- List item -->
+    <string name="list_amount_format_income">+ %1$s</string>
+    <string name="list_amount_format_expense">− %1$s</string>
+
+    <!-- FAB -->
+    <string name="fab_add_transaction">Add transaction</string>
+</resources>

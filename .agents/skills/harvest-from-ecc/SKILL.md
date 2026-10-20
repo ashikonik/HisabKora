@@ -35,6 +35,14 @@ most for stacks this project doesn't use.
 `backend-patterns`, `frontend-patterns`, `security-review`, `e2e-testing`, `verification-loop`,
 `strategic-compact`
 
+**Slice 1 additions (2, added 2026-10-21):** `kotlin-coroutines-flows`,
+`android-clean-architecture` — both bear directly on the Room + Compose data layer.
+
+Harvest the extra two the same way (from `ECC/skills/<name>/SKILL.md`). Note that
+`kotlin-testing` and `kotlin-patterns` also exist in ECC and are candidates if Slice 1's
+TDD pass needs them; add them to this manifest when that happens rather than syncing
+ECC wholesale.
+
 ## Procedure
 
 1. **Verify ECC exists** at `/home/biloi/Projects/ECC`. If missing, stop and report — do not

@@ -1,0 +1,9 @@
+<resources xmlns:tools="http://schemas.android.com/tools">
+    <!-- Compose owns theme via MaterialTheme inside the app. The XML theme
+         is just a Material3 baseline so the splash and any preview-based UI
+         look correct. -->
+    <style name="Theme.HisabKora" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor" tools:targetApi="l">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="m">true</item>
+    </style>
+</resources>

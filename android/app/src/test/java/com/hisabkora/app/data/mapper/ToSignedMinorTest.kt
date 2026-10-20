@@ -1,0 +1,31 @@
+package com.hisabkora.app.data.mapper
+
+import com.hisabkora.app.domain.model.TransactionKind
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import java.math.BigDecimal
+
+class ToSignedMinorTest {
+
+    @Test
+    fun `income is positive minor, expense is negative`() {
+        val amount = BigDecimal("100.00")
+        assertEquals(10_000L, toSignedMinor(amount, TransactionKind.INCOME))
+        assertEquals(-10_000L, toSignedMinor(amount, TransactionKind.EXPENSE))
+    }
+
+    @Test
+    fun `rounds half up not truncate`() {
+        // 12.345 taka must round to 12.35, not drop to 12.34.
+        val result = toSignedMinor(BigDecimal("12.345"), TransactionKind.EXPENSE)
+        assertEquals(-1_235L, result)
+    }
+
+    @Test
+    fun `sub-paisa precision rounds to nearest paisa`() {
+        // 0.005 taka = half a paisa. Rounded half-up = 1 paisa = 100 minor.
+        // 0.004 taka = below half, rounds to 0 paisa? actually 0.004*100 = 0.4 → 0 paisa.
+        assertEquals(100L, toSignedMinor(BigDecimal("0.005"), TransactionKind.INCOME))
+        assertEquals(0L, toSignedMinor(BigDecimal("0.004"), TransactionKind.INCOME))
+    }
+}

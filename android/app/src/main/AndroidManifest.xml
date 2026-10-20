@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Slice 1 deliberately omits INTERNET, READ_SMS, RECEIVE_SMS, CAMERA.
+    Slice 1 only needs manual entry — no permissions required.
+
+    Permissions are re-introduced per-slice per docs/PLAN.md:
+      Slice 2  CAMERA                       (receipt OCR)
+      Slice 3  INTERNET, ACCESS_NETWORK_STATE (sync)
+      Slice 4  READ_SMS, RECEIVE_SMS        (sideload-only variant, opt-in)
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application
+        android:name=".HisabKoraApp"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.HisabKora"
+        tools:targetApi="34"
+        xmlns:tools="http://schemas.android.com/tools">
+
+        <activity
+            android:name=".presentation.MainActivity"
+            android:exported="true"
+            android:theme="@style/Theme.HisabKora">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+
+</manifest>
