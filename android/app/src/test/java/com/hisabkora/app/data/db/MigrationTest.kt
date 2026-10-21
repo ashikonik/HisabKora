@@ -197,4 +197,141 @@ class MigrationTest {
 
         db.close()
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v2 → v3 — add the per-row sync_state table.
+    //
+    // The Slice 3 plan calls for the migration to be empty for existing
+    // transactions: the repository fills in sync_state rows on first write
+    // post-upgrade, lazily. So the migrations to assert are narrow:
+    //   (a) the new table exists and is queryable,
+    //   (b) it starts empty after the upgrade,
+    //   (c) the transactions table is untouched,
+    //   (d) the SyncStateDao can insert and read from it.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    /** Opens the db at v2 with the schema that was current at the end of
+     *  Slice 2 — has `source` on transactions, has no `sync_state` table. */
+    private fun seedV2Database(rows: List<V2Row>) {
+        val callback = object : SupportSQLiteOpenHelper.Callback(2) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `transactions` (
+                        `id` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `amount_minor` INTEGER NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `merchant` TEXT NOT NULL,
+                        `note` TEXT,
+                        `occurred_at_millis` INTEGER NOT NULL,
+                        `source` TEXT NOT NULL DEFAULT 'MANUAL',
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+            }
+
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(callback)
+                .build(),
+        )
+
+        helper.writableDatabase.apply {
+            rows.forEach { row ->
+                execSQL(
+                    """
+                    INSERT INTO transactions
+                        (id, kind, amount_minor, currency, merchant, note, occurred_at_millis, source)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                    arrayOf(
+                        row.id,
+                        row.kind,
+                        row.amountMinor,
+                        "BDT",
+                        row.merchant,
+                        row.note,
+                        row.occurredAtMillis,
+                        row.source,
+                    ),
+                )
+            }
+        }
+        helper.close()
+    }
+
+    private data class V2Row(
+        val amountMinor: Long,
+        val merchant: String,
+        val id: String = UUID.randomUUID().toString(),
+        val kind: String = "EXPENSE",
+        val note: String? = null,
+        val source: String = "MANUAL",
+        val occurredAtMillis: Long = Instant.parse("2026-10-01T00:00:00Z").toEpochMilli(),
+    )
+
+    @Test
+    fun `v2 to v3 upgrade creates the sync_state table and leaves it empty`() = runTest {
+        seedV2Database(listOf(V2Row(merchant = "Pre-existing", amountMinor = -100L)))
+
+        val db = openAtV2()  // opens at v3 because the latest version is 3
+
+        // Existing rows intact.
+        val all = db.transactionDao().observeAll().first()
+        assertEquals(1, all.size)
+        assertEquals("Pre-existing", all.single().merchant)
+
+        // sync_state starts empty by design — the repository lazily fills it in
+        // for each row when a sync first runs.
+        assertEquals(0, db.syncStateDao().pushTargets().size)
+
+        db.close()
+    }
+
+    @Test
+    fun `v2 to v3 upgrade preserves balance and writes-and-reads back via SyncStateDao`() = runTest {
+        seedV2Database(
+            listOf(
+                V2Row(merchant = "Salary", kind = "INCOME", amountMinor = 50_000L),
+                V2Row(merchant = "Tea", kind = "EXPENSE", amountMinor = -250L),
+            )
+        )
+
+        val db = openAtV2()
+        // Balance: 50000 − 250 = 49750 — must survive the migration intact.
+        assertEquals(49_750L, db.transactionDao().observeBalanceMinor().first())
+
+        // SyncStateDao must work against the migrated table.
+        val id = UUID.randomUUID().toString()
+        db.syncStateDao().upsert(
+            SyncStateEntity(transactionId = id, status = "PENDING")
+        )
+        assertEquals(1, db.syncStateDao().pushTargets().size)
+        assertEquals(id, db.syncStateDao().pushTargets().single().transactionId)
+
+        db.close()
+    }
+
+    @Test
+    fun `v2 to v3 upgrade preserves source column on every row`() = runTest {
+        seedV2Database(
+            listOf(
+                V2Row(amountMinor = -10L, merchant = "From keyboard", source = "MANUAL"),
+                V2Row(amountMinor = -20L, merchant = "From camera", source = "OCR"),
+            )
+        )
+
+        val db = openAtV2()
+        val rows = db.transactionDao().observeAll().first()
+            .sortedBy { it.merchant }
+        assertEquals(listOf("OCR", "MANUAL"), rows.map { it.source })
+
+        db.close()
+    }
 }

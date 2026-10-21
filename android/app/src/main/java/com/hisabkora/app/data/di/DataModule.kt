@@ -3,6 +3,7 @@ package com.hisabkora.app.data.di
 import android.content.Context
 import androidx.room.Room
 import com.hisabkora.app.data.db.HisabKoraDatabase
+import com.hisabkora.app.data.db.SyncStateDao
 import com.hisabkora.app.data.db.TransactionDao
 import dagger.Module
 import dagger.Provides
@@ -39,6 +40,9 @@ object DatabaseModule {
 
     @Provides
     fun provideTransactionDao(db: HisabKoraDatabase): TransactionDao = db.transactionDao()
+
+    @Provides
+    fun provideSyncStateDao(db: HisabKoraDatabase): SyncStateDao = db.syncStateDao()
 }
 
 /**

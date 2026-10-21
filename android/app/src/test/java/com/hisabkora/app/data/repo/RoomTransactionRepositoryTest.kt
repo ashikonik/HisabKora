@@ -40,6 +40,7 @@ class RoomTransactionRepositoryTest {
             .build()
         repo = RoomTransactionRepository(
             dao = db.transactionDao(),
+            syncStateDao = db.syncStateDao(),
             io = kotlinx.coroutines.Dispatchers.Unconfined,
         )
     }

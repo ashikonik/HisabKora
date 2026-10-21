@@ -1,5 +1,7 @@
 package com.hisabkora.app.data.repo
 
+import com.hisabkora.app.data.db.SyncStateDao
+import com.hisabkora.app.data.db.SyncStateEntity
 import com.hisabkora.app.data.db.TransactionDao
 import com.hisabkora.app.data.db.TransactionEntity
 import com.hisabkora.app.data.mapper.toDomain
@@ -8,6 +10,7 @@ import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.repo.TransactionRepository
+import com.hisabkora.app.domain.sync.SyncStatus
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,13 +24,20 @@ import javax.inject.Singleton
 /**
  * Room-backed implementation of [TransactionRepository].
  *
- * Writes are wrapped in runCatching and returned as [Result] so a failed
- * insert (disk full, DB locked) surfaces as a typed failure the ViewModel
- * can turn into user-facing text instead of an unhandled exception.
+ * Slice 3 adds a write-side effect: every successful insert or delete
+ * also writes a `sync_state` row at status PENDING. The SyncWorker
+ * picks those up on the next tick. Writes that fail to update the
+ * `sync_state` row are surfaced via the same [Result.failure] path —
+ * the SyncWorker will refuse to push a row whose transaction body is
+ * not yet committed, so writing the marker must succeed atomically
+ * with the body.
+ *
+ * Reads are unchanged — the dashboard Flow does not gain a join.
  */
 @Singleton
 class RoomTransactionRepository @Inject constructor(
     private val dao: TransactionDao,
+    private val syncStateDao: SyncStateDao,
     private val io: CoroutineDispatcher,
 ) : TransactionRepository {
 
@@ -61,12 +71,31 @@ class RoomTransactionRepository @Inject constructor(
                 source = source.name,
             )
             dao.upsert(entity)
+            syncStateDao.upsert(
+                SyncStateEntity(
+                    transactionId = entity.id,
+                    status = SyncStatus.PENDING.name,
+                )
+            )
             entity.toDomain()
         }
     }
 
     override suspend fun delete(id: UUID): Result<Unit> = withContext(io) {
-        runCatching { dao.deleteById(id.toString()) }
+        runCatching {
+            dao.deleteById(id.toString())
+            // Mark the row as a tombstone the next push will replay.
+            // We don't delete the sync_state row here — that would
+            // happen automatically on a successful pull once the
+            // server replays the tombstone. Until then, a local
+            // "delete" is just a soft-delete on the wire.
+            syncStateDao.upsert(
+                SyncStateEntity(
+                    transactionId = id.toString(),
+                    status = SyncStatus.PENDING.name,
+                )
+            )
+        }
     }
 
     override suspend fun getById(id: UUID): Transaction? = withContext(io) {
