@@ -3,7 +3,7 @@ package com.hisabkora.app.presentation.ocr
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hisabkora.app.domain.model.TransactionSource
-import com.hisabkora.app.domain.ocr.ParsedReceipt
+import com.hisabkora.app.domain.ocr.ReceiptParser
 import com.hisabkora.app.domain.repo.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -26,6 +26,7 @@ import javax.inject.Inject
 @HiltViewModel
 class OcrReviewViewModel @Inject constructor(
     private val repo: TransactionRepository,
+    private val parser: ReceiptParser,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -36,17 +37,34 @@ class OcrReviewViewModel @Inject constructor(
     val events: StateFlow<OcrEvent?> = _events.asStateFlow()
 
     /**
-     * Seeds the form from a parse result.
+     * Parses the OCR text and seeds the form from the result.
      *
-     * Called once when the screen is created with the scan's output. Only fields
-     * the parser actually recognised are pre-filled — an unreadable field is
-     * left empty rather than filled with a placeholder, so the user cannot
-     * accidentally save the placeholder.
+     * Called once by the screen when it first composes. The parse is performed
+     * in-memory (no dispatcher hop needed — [ReceiptParser] is a pure function
+     * over a String) and the seeded state is applied via [update] so a
+     * recomposition that re-fires this after the user has edited something
+     * does not clobber their input.
      */
-    fun prefillFrom(parsed: ParsedReceipt) {
+    fun parseAndPrefill(rawText: String) {
+        if (rawText.isBlank()) return
+        val parsed = parser.parse(rawText, clock.instant())
+        prefillFrom(parsed)
+    }
+
+    /**
+     * Seeds the form from an already-parsed receipt.
+     *
+     * Only fields the parser actually recognised are pre-filled — an unreadable
+     * field is left empty rather than filled with a placeholder, so the user
+     * cannot accidentally save the placeholder. If the form already holds
+     * content (a recomposition racing ahead of us, or a genuine second call
+     * after edits) the existing user input is preserved and only the raw text
+     * and confidence are refreshed.
+     */
+    fun prefillFrom(parsed: com.hisabkora.app.domain.ocr.ParsedReceipt) {
         _state.update { current ->
             if (current.merchant.isNotEmpty() || current.amountText.isNotEmpty()) {
-                // Already seeded — don't clobber edits if recomposition re-fires.
+                // Already seeded or edited — don't clobber user input.
                 return@update current
             }
             current.copy(

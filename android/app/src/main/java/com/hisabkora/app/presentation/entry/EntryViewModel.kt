@@ -20,6 +20,10 @@ import javax.inject.Inject
  *
  * Slice 1 is offline-only, so a successful save simply returns to the
  * dashboard. Slice 3 will turn the save into an enqueue + syncStatus toggle.
+ *
+ * Slice 2 reuses this form as the OCR "Enter manually" fallback: the user
+ * arrives here pre-filled with whatever the parser recognised, so they do
+ * not have to retype amounts the camera already got right.
  */
 @HiltViewModel
 class EntryViewModel @Inject constructor(
@@ -32,6 +36,31 @@ class EntryViewModel @Inject constructor(
 
     private val _events = MutableStateFlow<EntryEvent?>(null)
     val events: StateFlow<EntryEvent?> = _events.asStateFlow()
+
+    /**
+     * Seeds the form from external prefill values — typically the parse
+     * result carried by an OCR "Enter manually" event.
+     *
+     * Called once by the screen on first composition. Subsequent calls do
+     * nothing, so recomposition triggered by state changes does not clobber
+     * anything the user has typed.
+     */
+    fun prefill(
+        amountText: String,
+        merchant: String,
+        occurredAtMillis: Long?,
+    ) {
+        val s = _state.value
+        if (s.amountText.isNotEmpty() || s.merchant.isNotEmpty()) return
+        _state.update {
+            it.copy(
+                amountText = amountText,
+                merchant = merchant,
+                note = "",
+                errors = EntryUiState.Errors.none(),
+            )
+        }
+    }
 
     fun onKindChange(kind: EntryUiState.Kind) =
         _state.update { it.copy(kind = kind, errors = EntryUiState.Errors.none()) }

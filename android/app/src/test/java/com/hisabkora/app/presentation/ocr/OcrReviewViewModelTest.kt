@@ -6,6 +6,7 @@ import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.ocr.Confidence
 import com.hisabkora.app.domain.ocr.FieldConfidence
 import com.hisabkora.app.domain.ocr.ParsedReceipt
+import com.hisabkora.app.domain.ocr.ReceiptParser
 import com.hisabkora.app.domain.repo.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +35,7 @@ import java.util.UUID
 class OcrReviewViewModelTest {
 
     private lateinit var repo: FakeTransactionRepository
+    private lateinit var parser: StubReceiptParser
     private lateinit var viewModel: OcrReviewViewModel
     private val testDispatcher: TestDispatcher = StandardTestDispatcher()
     private val fixedInstant = Instant.parse("2026-10-21T12:00:00Z")
@@ -43,7 +45,8 @@ class OcrReviewViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         repo = FakeTransactionRepository()
-        viewModel = OcrReviewViewModel(repo, fixedClock)
+        parser = StubReceiptParser()
+        viewModel = OcrReviewViewModel(repo, parser, fixedClock)
     }
 
     @After
@@ -101,6 +104,26 @@ class OcrReviewViewModelTest {
         viewModel.prefillFrom(parsed(merchant = "SOMETHING ELSE"))
 
         assertEquals("Corrected name", viewModel.state.value.merchant)
+    }
+
+    @Test
+    fun `parseAndPrefill delegates to the parser and seeds the form`() = runTest {
+        parser.next = parsed()
+        viewModel.parseAndPrefill("SHAWARMA HOUSE\nGrand Total 396.00")
+
+        assertEquals("396.00", viewModel.state.value.amountText)
+        assertEquals("SHAWARMA HOUSE", viewModel.state.value.merchant)
+        assertEquals("SHAWARMA HOUSE\nGrand Total 396.00", parser.lastRaw)
+        assertEquals(fixedInstant, parser.lastHint)
+    }
+
+    @Test
+    fun `parseAndPrefill is a no-op on blank text`() = runTest {
+        viewModel.parseAndPrefill("   ")
+        // No stub.next was set; if the parser had been invoked, this would
+        // throw — passing the test means the guard fired.
+        assertEquals("", viewModel.state.value.amountText)
+        assertEquals("", viewModel.state.value.merchant)
     }
 
     // -------------------------------------------------------- confidence UI
@@ -301,4 +324,23 @@ private class FakeTransactionRepository : TransactionRepository {
     }
 
     override suspend fun getById(id: UUID): Transaction? = store.value.firstOrNull { it.id == id }
+}
+
+/**
+ * Stub parser whose next() result is set by tests that exercise the
+ * [parseAndPrefill] path. Tests that use [prefillFrom] directly bypass
+ * it.
+ */
+private class StubReceiptParser : ReceiptParser {
+    var next: ParsedReceipt? = null
+    var lastRaw: String? = null
+        private set
+    var lastHint: Instant? = null
+        private set
+
+    override fun parse(rawText: String, occurredAtHint: Instant): ParsedReceipt {
+        lastRaw = rawText
+        lastHint = occurredAtHint
+        return next ?: error("StubReceiptParser.next was not configured for this call")
+    }
 }

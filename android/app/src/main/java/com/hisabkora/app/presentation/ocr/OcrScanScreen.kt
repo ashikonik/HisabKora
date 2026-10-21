@@ -60,7 +60,7 @@ import java.util.concurrent.Executor
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OcrScanScreen(
-    onRecognised: () -> Unit,
+    onRecognised: (rawText: String) -> Unit,
     onEnterManually: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: OcrScanViewModel = hiltViewModel(),
@@ -80,12 +80,14 @@ fun OcrScanScreen(
         onResult = { granted -> hasPermission = granted },
     )
 
-    // One-shot: hand off to the review screen once recognition completes.
+    // One-shot: hand the raw OCR text to the review screen once recognition
+    // completes. The parse result itself is discarded by design — re-parsing
+    // belongs to the review VM so prefill stays idempotent and recomposition-
+    // safe.
     LaunchedEffect(state.parsed) {
-        if (state.parsed != null) {
-            viewModel.consumeParsed()
-            onRecognised()
-        }
+        val parsed = state.parsed ?: return@LaunchedEffect
+        viewModel.consumeParsed()
+        onRecognised(parsed.rawText)
     }
 
     Scaffold(

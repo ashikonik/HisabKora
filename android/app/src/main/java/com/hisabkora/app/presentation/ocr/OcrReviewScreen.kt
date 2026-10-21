@@ -45,14 +45,24 @@ import com.hisabkora.app.domain.ocr.Confidence
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OcrReviewScreen(
+    rawText: String,
     onSaved: () -> Unit,
     onRetake: () -> Unit,
-    onEnterManually: () -> Unit,
+    onEnterManually: (OcrUiState) -> Unit,
     modifier: Modifier = Modifier,
     viewModel: OcrReviewViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val event by viewModel.events.collectAsStateWithLifecycle()
+
+    // One-shot: parse the captured text exactly once when the screen is
+    // created, so a recomposition triggered by state changes never re-seeds
+    // the form and overwrites user edits.
+    LaunchedEffect(rawText) {
+        if (rawText.isNotBlank()) {
+            viewModel.parseAndPrefill(rawText)
+        }
+    }
 
     // One-shot navigation, guarded so the navigation itself cannot re-fire it.
     var handled by remember { mutableStateOf(false) }
@@ -61,7 +71,12 @@ fun OcrReviewScreen(
         when (event) {
             is OcrEvent.Saved -> { handled = true; viewModel.consumeEvent(); onSaved() }
             is OcrEvent.Retake -> { handled = true; viewModel.consumeEvent(); onRetake() }
-            is OcrEvent.EnterManually -> { handled = true; viewModel.consumeEvent(); onEnterManually() }
+            is OcrEvent.EnterManually -> {
+                handled = true
+                val seed = (event as OcrEvent.EnterManually).seed
+                viewModel.consumeEvent()
+                onEnterManually(seed)
+            }
             null -> Unit
         }
     }

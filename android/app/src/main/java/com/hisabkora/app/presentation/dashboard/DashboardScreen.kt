@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -39,6 +40,7 @@ import com.hisabkora.app.presentation.theme.ExpenseRed
 import com.hisabkora.app.presentation.theme.HisabKoraTheme
 import com.hisabkora.app.presentation.theme.IncomeGreen
 import com.hisabkora.app.presentation.util.Money
+import com.hisabkora.app.presentation.util.TimestampFormat
 import java.time.Instant
 import java.util.UUID
 
@@ -162,6 +164,8 @@ private fun TransactionRow(
     modifier: Modifier = Modifier,
 ) {
     val amountColor = if (txn.kind == TransactionKind.INCOME) IncomeGreen else ExpenseRed
+    val timestamp = remember(txn.occurredAt) { TimestampFormat.format(txn.occurredAt) }
+    val subtitle = txn.note?.takeIf { it.isNotBlank() }
 
     Row(
         modifier = modifier
@@ -175,13 +179,27 @@ private fun TransactionRow(
                 text = txn.merchant,
                 style = MaterialTheme.typography.titleMedium,
             )
-            val subtitle = txn.note?.takeIf { it.isNotBlank() }
-            if (subtitle != null) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = subtitle,
+                    text = timestamp,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (subtitle != null) {
+                    Text(
+                        text = "·",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         Text(

@@ -38,10 +38,26 @@ fun EntryScreen(
     onSaved: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    initialAmount: String? = null,
+    initialMerchant: String? = null,
+    initialOccurredAtMillis: Long? = null,
     viewModel: EntryViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val event by viewModel.events.collectAsStateWithLifecycle()
+
+    // Seed from prefilled values once, when the screen first appears with
+    // them. Recomposition does not re-trigger this because the LaunchedEffect
+    // key is the combined string of the seed — only a different seed would.
+    LaunchedEffect(initialAmount, initialMerchant, initialOccurredAtMillis) {
+        if (initialAmount != null || initialMerchant != null || initialOccurredAtMillis != null) {
+            viewModel.prefill(
+                amountText = initialAmount.orEmpty(),
+                merchant = initialMerchant.orEmpty(),
+                occurredAtMillis = initialOccurredAtMillis,
+            )
+        }
+    }
 
     // One-shot: navigate back exactly once per Saved event. Guarded so a
     // recomposition triggered by the navigation itself doesn't re-fire.
