@@ -12,8 +12,9 @@ import androidx.room.PrimaryKey
  * income (+) and expense (−) sum directly into a balance with no
  * CASE/IF in SQL — the SUM() is the balance.
  *
- * The id is a client-generated UUID (Slice 3 adds a separate serverId
- * column so sync can reconcile without trusting either side's autoincrement).
+ * The id is a client-generated UUID. Slice 3 keeps that as the primary
+ * key — there is no separate serverId column because the backend already
+ * uses the client UUID as PK on `transactions.user_id, transactions.id`.
  */
 @Entity(tableName = "transactions")
 data class TransactionEntity(
