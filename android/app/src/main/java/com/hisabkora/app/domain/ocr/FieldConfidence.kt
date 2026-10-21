@@ -49,8 +49,21 @@ data class FieldConfidence(
      */
     val overall: Confidence get() = maxOf(amount, merchant, date)
 
-    /** True when at least one field was extracted with any confidence. */
-    val anyExtracted: Boolean get() = overall != Confidence.NONE
+    /**
+     * True when at least one field was recognised.
+     *
+     * Note this is NOT `overall != NONE`. `overall` is the *weakest* field, so
+     * a receipt with a good amount and date but no merchant would report
+     * overall = NONE and wrongly look like a total failure. "Did we read
+     * anything at all" has to be asked of each field independently.
+     *
+     * The UI uses this to decide whether to offer Retake / Enter-manually.
+     * [overall] decides how loudly to warn.
+     */
+    val anyExtracted: Boolean
+        get() = amount != Confidence.NONE ||
+            merchant != Confidence.NONE ||
+            date != Confidence.NONE
 
     /** How many of the three fields the parser recognised. Drives the banner copy. */
     val recognisedCount: Int

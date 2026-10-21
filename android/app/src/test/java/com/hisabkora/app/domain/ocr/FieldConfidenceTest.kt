@@ -34,7 +34,19 @@ class FieldConfidenceTest {
     fun `single NONE makes overall NONE`() {
         val c = FieldConfidence(Confidence.HIGH, Confidence.NONE, Confidence.HIGH)
         assertEquals(Confidence.NONE, c.overall)
-        assertFalse(c.anyExtracted)
+        // ...but two fields were still read, so this is NOT a total failure.
+        // The Review screen must offer the form rather than force a retake.
+        assertTrue(c.anyExtracted)
+    }
+
+    @Test
+    fun `anyExtracted is true whenever any single field was read`() {
+        // Guards the distinction that anyExtracted is not derived from overall:
+        // overall is the weakest field, anyExtracted asks a per-field question.
+        assertTrue(FieldConfidence(Confidence.HIGH, Confidence.NONE, Confidence.NONE).anyExtracted)
+        assertTrue(FieldConfidence(Confidence.NONE, Confidence.LOW, Confidence.NONE).anyExtracted)
+        assertTrue(FieldConfidence(Confidence.NONE, Confidence.NONE, Confidence.MEDIUM).anyExtracted)
+        assertFalse(FieldConfidence.NOTHING.anyExtracted)
     }
 
     @Test
