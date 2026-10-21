@@ -6,6 +6,7 @@ import com.hisabkora.app.data.mapper.toDomain
 import com.hisabkora.app.data.mapper.toSignedMinor
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.repo.TransactionRepository
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +42,7 @@ class RoomTransactionRepository @Inject constructor(
         merchant: String,
         note: String?,
         occurredAt: Instant,
+        source: TransactionSource,
     ): Result<Transaction> = withContext(io) {
         runCatching {
             // Validate at the boundary: a non-positive amount is a caller bug,
@@ -56,6 +58,7 @@ class RoomTransactionRepository @Inject constructor(
                 merchant = merchant.trim(),
                 note = note?.trim()?.takeIf { it.isNotEmpty() },
                 occurredAtMillis = occurredAt.toEpochMilli(),
+                source = source.name,
             )
             dao.upsert(entity)
             entity.toDomain()

@@ -3,6 +3,7 @@ package com.hisabkora.app.data.mapper
 import com.hisabkora.app.data.db.TransactionEntity
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.model.TransactionSource
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.Instant
@@ -24,7 +25,19 @@ internal fun TransactionEntity.toDomain(): Transaction = Transaction(
     merchant = merchant,
     note = note,
     occurredAt = Instant.ofEpochMilli(occurredAtMillis),
+    source = parseSource(source),
 )
+
+/**
+ * Reads the stored provenance string defensively.
+ *
+ * A bare [TransactionKind.valueOf] would throw on an unrecognised value and take
+ * the dashboard down with it. Since Slice 4 will add SMS and future versions may
+ * add more, an unknown value degrades to MANUAL rather than crashing — the row is
+ * still shown, just without the new provenance label.
+ */
+private fun parseSource(raw: String): TransactionSource =
+    runCatching { TransactionSource.valueOf(raw) }.getOrDefault(TransactionSource.MANUAL)
 
 /**
  * Converts a user-entered amount to signed minor units.

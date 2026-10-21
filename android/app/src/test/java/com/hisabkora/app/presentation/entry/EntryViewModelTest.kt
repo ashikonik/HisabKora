@@ -2,6 +2,7 @@ package com.hisabkora.app.presentation.entry
 
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.repo.TransactionRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -149,6 +150,7 @@ private class FakeTransactionRepository : TransactionRepository {
         val merchant: String,
         val note: String?,
         val occurredAt: Instant,
+        val source: TransactionSource,
     )
 
     private val store = MutableStateFlow<List<Transaction>>(emptyList())
@@ -164,9 +166,10 @@ private class FakeTransactionRepository : TransactionRepository {
         merchant: String,
         note: String?,
         occurredAt: Instant,
+        source: TransactionSource,
     ): Result<Transaction> {
         addCallCount++
-        lastAdd = AddCall(kind, amount, merchant, note, occurredAt)
+        lastAdd = AddCall(kind, amount, merchant, note, occurredAt, source)
         if (failNext) {
             failNext = false
             return Result.failure(IllegalStateException("disk full"))
@@ -179,6 +182,7 @@ private class FakeTransactionRepository : TransactionRepository {
             merchant = merchant,
             note = note,
             occurredAt = occurredAt,
+            source = source,
         )
         store.value = store.value + txn
         return Result.success(txn)

@@ -2,6 +2,7 @@ package com.hisabkora.app.domain.repo
 
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.model.TransactionSource
 import kotlinx.coroutines.flow.Flow
 import java.math.BigDecimal
 import java.time.Instant
@@ -32,6 +33,7 @@ interface TransactionRepository {
         merchant: String,
         note: String?,
         occurredAt: Instant,
+        source: TransactionSource = TransactionSource.MANUAL,
     ): Result<Transaction>
 
     suspend fun delete(id: UUID): Result<Unit>

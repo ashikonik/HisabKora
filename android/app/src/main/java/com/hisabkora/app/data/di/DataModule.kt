@@ -30,7 +30,12 @@ object DatabaseModule {
             context,
             HisabKoraDatabase::class.java,
             "hisabkora.db",
-        ).build()
+        )
+            // Required: without this, an existing v1 install throws on open
+            // rather than upgrading. Never enable fallbackToDestructiveMigration
+            // here — silently deleting a user's ledger is worse than a crash.
+            .addMigrations(*HisabKoraDatabase.ALL_MIGRATIONS)
+            .build()
 
     @Provides
     fun provideTransactionDao(db: HisabKoraDatabase): TransactionDao = db.transactionDao()

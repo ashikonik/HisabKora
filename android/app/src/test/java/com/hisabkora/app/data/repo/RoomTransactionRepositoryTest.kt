@@ -4,6 +4,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.hisabkora.app.data.db.HisabKoraDatabase
 import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.model.TransactionSource
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -82,5 +83,48 @@ class RoomTransactionRepositoryTest {
             occurredAt = Instant.parse("2026-10-01T00:00:00Z"),
         )
         assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun `source defaults to MANUAL when not specified`() = runTest {
+        val saved = repo.add(
+            TransactionKind.EXPENSE, BigDecimal("10"), merchant = "Tea", note = null,
+            occurredAt = Instant.parse("2026-10-01T00:00:00Z"),
+        ).getOrThrow()
+
+        assertEquals(TransactionSource.MANUAL, saved.source)
+    }
+
+    @Test
+    fun `OCR source round-trips through the database`() = runTest {
+        val saved = repo.add(
+            TransactionKind.EXPENSE, BigDecimal("396"), merchant = "Shawarma House", note = null,
+            occurredAt = Instant.parse("2026-07-12T00:00:00Z"),
+            source = TransactionSource.OCR,
+        ).getOrThrow()
+
+        assertEquals(TransactionSource.OCR, saved.source)
+
+        // And it survives a read back out of Room, not just the returned domain.
+        val readBack = repo.getById(saved.id)
+        assertEquals(TransactionSource.OCR, readBack?.source)
+    }
+
+    @Test
+    fun `manual and OCR rows coexist and both remain readable`() = runTest {
+        repo.add(
+            TransactionKind.EXPENSE, BigDecimal("10"), merchant = "Manual one", note = null,
+            occurredAt = Instant.parse("2026-10-01T00:00:00Z"),
+        ).getOrThrow()
+        repo.add(
+            TransactionKind.EXPENSE, BigDecimal("20"), merchant = "Scanned one", note = null,
+            occurredAt = Instant.parse("2026-10-02T00:00:00Z"),
+            source = TransactionSource.OCR,
+        ).getOrThrow()
+
+        val rows = repo.observeAll().first()
+        assertEquals(2, rows.size)
+        assertEquals(TransactionSource.OCR, rows.first { it.merchant == "Scanned one" }.source)
+        assertEquals(TransactionSource.MANUAL, rows.first { it.merchant == "Manual one" }.source)
     }
 }

@@ -39,4 +39,14 @@ data class TransactionEntity(
 
     @ColumnInfo(name = "occurred_at_millis")
     val occurredAtMillis: Long,
+
+    /**
+     * Provenance — "MANUAL" | "OCR". Added in schema v2.
+     *
+     * Defaults to MANUAL so that any caller constructing an entity (including
+     * tests written before Slice 2) keeps working, and so the v1→v2 migration's
+     * ALTER TABLE default matches the Kotlin default exactly.
+     */
+    @ColumnInfo(name = "source", defaultValue = "MANUAL")
+    val source: String = "MANUAL",
 )
