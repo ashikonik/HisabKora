@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,6 +46,7 @@ import java.util.UUID
 @Composable
 fun DashboardScreen(
     onAddClick: () -> Unit,
+    onScanClick: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
@@ -53,6 +55,7 @@ fun DashboardScreen(
     DashboardContent(
         state = state,
         onAddClick = onAddClick,
+        onScanClick = onScanClick,
         modifier = modifier,
     )
 }
@@ -62,6 +65,7 @@ fun DashboardScreen(
 fun DashboardContent(
     state: DashboardUiState,
     onAddClick: () -> Unit,
+    onScanClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -72,11 +76,21 @@ fun DashboardContent(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = onAddClick) {
-                Icon(
-                    imageVector = Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.fab_add_transaction),
-                )
+            // Two entry points, both first-class: typing a transaction and
+            // scanning a receipt are equally normal ways to record money.
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FloatingActionButton(onClick = onScanClick) {
+                    Icon(
+                        imageVector = Icons.Filled.PhotoCamera,
+                        contentDescription = stringResource(R.string.fab_scan_receipt),
+                    )
+                }
+                FloatingActionButton(onClick = onAddClick) {
+                    Icon(
+                        imageVector = Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.fab_add_transaction),
+                    )
+                }
             }
         },
     ) { padding ->
@@ -224,6 +238,7 @@ private fun DashboardPreview() {
                 ),
             ),
             onAddClick = {},
+            onScanClick = {},
         )
     }
 }
