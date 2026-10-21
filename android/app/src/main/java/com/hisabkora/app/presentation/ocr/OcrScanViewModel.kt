@@ -1,63 +1,71 @@
 package com.hisabkora.app.presentation.ocr
 
-import android.content.Context
-import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.mlkit.vision.common.InputImage
-import com.google.mlkit.vision.text.TextRecognizer
 import com.hisabkora.app.domain.ocr.ParsedReceipt
 import com.hisabkora.app.domain.ocr.ReceiptParser
 import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
+import java.io.File
 import java.time.Clock
 import javax.inject.Inject
-import kotlin.coroutines.resume
-import kotlin.coroutines.resumeWithException
 
 /**
  * Drives the capture screen: take a photo, run OCR, hand the text to the parser.
  *
- * ML Kit is callback-based and not coroutine-native, so [awaitImageText]
- * bridges it with suspendCancellableCoroutine. That keeps the rest of the app on
- * structured concurrency instead of nested callbacks.
+ * Everything Android-specific — building the [InputImage], bridging ML Kit's
+ * Task API — lives behind [ImageTextRecognizer], so this class is a plain
+ * coroutine pipeline that can be tested on the JVM.
  */
 @HiltViewModel
 class OcrScanViewModel @Inject constructor(
-    @ApplicationContext private val context: Context,
-    private val recognizer: TextRecognizer,
+    private val recognizer: ImageTextRecognizer,
     private val parser: ReceiptParser,
     private val clock: Clock,
+    private val captureFileStore: CaptureFileStoreBase,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OcrScanUiState())
     val state: StateFlow<OcrScanUiState> = _state.asStateFlow()
 
     /**
-     * Runs OCR on [uri] and stores the parsed receipt in state.
+     * Exposed so the screen can hand CameraX a fresh, uniquely-named target
+     * for each shutter press. The VM releases the file once OCR completes.
+     */
+    val captureFiles: CaptureFileStoreBase get() = captureFileStore
+
+    /**
+     * Runs OCR on [captureFile] and stores the parsed receipt in state.
      *
-     * [OcrScanUiState.recognising] tracks the in-flight state so the screen can
-     * show progress. An unreadable image resolves to a result with
+     * An unreadable image resolves to a result with
      * [com.hisabkora.app.domain.ocr.FieldConfidence.NOTHING] rather than an
      * error, because "no text found" is a normal outcome the user can act on,
      * not a failure — the Review screen offers Retake / Enter manually for it.
+     *
+     * The capture file is deleted once recognition finishes, success or
+     * failure. Leaving them behind is what made the app crash on the Nth
+     * capture: every retake stacked another JPEG into cache until the heap
+     * died.
      */
-    fun recognise(uri: Uri) {
+    fun recognise(captureFile: File) {
         if (_state.value.recognising) return
 
         _state.update { it.copy(recognising = true, error = null) }
 
         viewModelScope.launch {
             val result = runCatching {
-                val rawText = awaitImageText(uri)
+                val rawText = recognizer.recognise(captureFile)
                 parser.parse(rawText, clock.instant())
             }
+
+            // Always release the file. A recognition failure still leaves the
+            // JPEG on disk, and skipping cleanup on the error path is exactly
+            // how the cache filled up.
+            captureFileStore.release(captureFile)
 
             _state.update { current ->
                 result.fold(
@@ -76,30 +84,23 @@ class OcrScanViewModel @Inject constructor(
         }
     }
 
+    /**
+     * Reports that the camera could not be bound (no camera, camera in use,
+     * hardware error). Tracked separately from OCR failures because it is
+     * actionable in a different way — the user may want to free the camera
+     * or fall back to manual entry.
+     */
+    fun reportCameraBindFailure(cause: Throwable) {
+        _state.update {
+            it.copy(error = OcrScanError.CameraBindFailed(cause))
+        }
+    }
+
     /** Call when the user dismisses the error. */
     fun clearError() = _state.update { it.copy(error = null) }
 
     /** Call once the screen has navigated away with the result. */
     fun consumeParsed() = _state.update { it.copy(parsed = null) }
-
-    /**
-     * Bridges ML Kit's Task-based API to a suspending call.
-     *
-     * The continuation is cancelled if the ViewModel scope dies mid-recognition,
-     * which matters because OCR on a large image can take a noticeable moment.
-     */
-    private suspend fun awaitImageText(uri: Uri): String =
-        suspendCancellableCoroutine { continuation ->
-            val image = InputImage.fromFilePath(context, uri)
-            recognizer.process(image)
-                .addOnSuccessListener { result ->
-                    if (continuation.isActive) continuation.resume(result.text)
-                }
-                .addOnFailureListener { throwable ->
-                    if (continuation.isActive) continuation.resumeWithException(throwable)
-                }
-            continuation.invokeOnCancellation { /* ML Kit owns the task; nothing to release */ }
-        }
 }
 
 data class OcrScanUiState(
@@ -110,4 +111,5 @@ data class OcrScanUiState(
 
 sealed interface OcrScanError {
     data class RecognitionFailed(val cause: Throwable) : OcrScanError
+    data class CameraBindFailed(val cause: Throwable) : OcrScanError
 }

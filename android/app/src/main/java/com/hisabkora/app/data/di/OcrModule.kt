@@ -5,7 +5,14 @@ import com.google.mlkit.vision.text.TextRecognizer
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.hisabkora.app.domain.ocr.DefaultReceiptParser
 import com.hisabkora.app.domain.ocr.ReceiptParser
+import com.hisabkora.app.presentation.ocr.CaptureFileStore
+import com.hisabkora.app.presentation.ocr.CaptureFileStoreBase
+import com.hisabkora.app.presentation.ocr.CaptureImageLoader
+import com.hisabkora.app.presentation.ocr.ContextCaptureImageLoader
+import com.hisabkora.app.presentation.ocr.ImageTextRecognizer
+import com.hisabkora.app.presentation.ocr.MlKitImageTextRecognizer
 import dagger.Module
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
@@ -37,6 +44,35 @@ object OcrModule {
     @Singleton
     fun provideTextRecognizer(): TextRecognizer =
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+
+    @Provides
+    @Singleton
+    fun provideCaptureImageLoader(
+        @ApplicationContext context: android.content.Context,
+    ): CaptureImageLoader = ContextCaptureImageLoader(context)
+
+    /**
+     * The VM depends on the open base type [CaptureFileStoreBase] so unit
+     * tests can substitute an in-memory store. This provider returns the
+     * production singleton, satisfying that contract.
+     */
+    @Provides
+    @Singleton
+    fun provideCaptureFileStoreBase(
+        @ApplicationContext context: android.content.Context,
+    ): CaptureFileStoreBase = CaptureFileStore(context)
+
+    /**
+     * Adapts the long-lived [TextRecognizer] to the suspendable interface the
+     * ViewModel depends on, so no ViewModel ever touches ML Kit's Task API.
+     */
+    @Provides
+    @Singleton
+    fun provideImageTextRecognizer(
+        recognizer: TextRecognizer,
+        imageLoader: CaptureImageLoader,
+    ): ImageTextRecognizer =
+        MlKitImageTextRecognizer(recognizer, imageLoader)
 
     /**
      * The parser is stateless, so a single instance is shared. It takes only

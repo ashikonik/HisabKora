@@ -1,9 +1,7 @@
 package com.hisabkora.app.presentation.ocr
 
 import android.Manifest
-import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
@@ -40,7 +38,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
-import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
@@ -100,10 +97,16 @@ fun OcrScanScreen(
                 .padding(padding),
             verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
         ) {
+            // A camera-bind failure means there is no preview to show; drop
+            // back to the rationale rather than leaving a black rectangle.
+            val bindFailed = state.error is OcrScanError.CameraBindFailed
+
             when {
-                hasPermission -> CameraPreview(
+                hasPermission && !bindFailed -> CameraPreview(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
-                    onCaptured = { uri -> viewModel.recognise(uri) },
+                    createTarget = viewModel.captureFiles::create,
+                    onCaptured = viewModel::recognise,
+                    onBindFailure = viewModel::reportCameraBindFailure,
                     enabled = !state.recognising,
                 )
 
@@ -119,6 +122,15 @@ fun OcrScanScreen(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(horizontal = 24.dp),
             )
+
+            if (state.error is OcrScanError.RecognitionFailed) {
+                Text(
+                    text = stringResource(R.string.ocr_scan_status_capture_failed),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+            }
 
             OutlinedButton(
                 onClick = onEnterManually,
@@ -138,8 +150,10 @@ fun OcrScanScreen(
  */
 @Composable
 private fun CameraPreview(
+    createTarget: () -> File,
+    onCaptured: (File) -> Unit,
+    onBindFailure: (Throwable) -> Unit,
     modifier: Modifier = Modifier,
-    onCaptured: (Uri) -> Unit,
     enabled: Boolean,
 ) {
     val context = LocalContext.current
@@ -177,7 +191,7 @@ private fun CameraPreview(
                         )
                     }.onSuccess {
                         imageCapture = capture
-                    }
+                    }.onFailure(onBindFailure)
 
                     // If binding fails (no camera, or camera in use), fall back
                     // to manual entry rather than showing a black rectangle.
@@ -191,24 +205,21 @@ private fun CameraPreview(
             Button(
                 onClick = {
                     val capture = imageCapture ?: return@Button
-                    val target = createCaptureFile(context)
+                    val target = createTarget()
                     val options = ImageCapture.OutputFileOptions.Builder(target).build()
                     capture.takePicture(
                         options,
                         executor,
                         object : ImageCapture.OnImageSavedCallback {
                             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                val uri = FileProvider.getUriForFile(
-                                    context,
-                                    "${context.packageName}.fileprovider",
-                                    target,
-                                )
-                                onCaptured(uri)
+                                onCaptured(target)
                             }
 
                             override fun onError(exception: ImageCaptureException) {
-                                // Nothing actionable here — the Review screen
-                                // stays empty and the user can retake or go manual.
+                                // The shutter failed (camera busy, storage full).
+                                // The target file may have been partially
+                                // written — drop it so a retry starts clean.
+                                runCatching { target.delete() }
                             }
                         },
                     )
@@ -228,12 +239,6 @@ private fun CameraPreview(
             )
         }
     }
-}
-
-/** A capture target in cache/receipts/, exposed via the narrow FileProvider. */
-private fun createCaptureFile(context: Context): File {
-    val dir = File(context.cacheDir, "receipts").apply { mkdirs() }
-    return File(dir, "receipt-${System.currentTimeMillis()}.jpg")
 }
 
 @Composable
