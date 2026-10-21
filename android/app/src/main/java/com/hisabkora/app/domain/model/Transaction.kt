@@ -9,11 +9,14 @@ import java.util.UUID
  *
  * Slice 1 carries just enough to prove the manual-entry loop:
  * the amount, kind, merchant/source label, an optional note, and a
- * server-side UUID + epoch-millis timestamp.
+ * device-generated UUID + epoch-millis timestamp.
  *
  * Slice 2 adds: source (MANUAL | OCR). Slice 4 adds: SMS.
- * Slice 3 adds: accountId, syncStatus, serverId.
- * Slice 5 adds: groupId, paidById, splits.
+ *
+ * Sync state (Slice 3) is intentionally NOT a field on this row — it lives
+ * in a separate `sync_state` table so we can change one row's status
+ * without re-writing the entity. Account / group / split shapes are not
+ * in the shipped backend API and are deliberately omitted here.
  */
 data class Transaction(
     val id: UUID,

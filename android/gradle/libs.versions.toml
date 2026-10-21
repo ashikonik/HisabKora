@@ -23,6 +23,26 @@ room = "2.6.1"
 camerax = "1.4.0"
 mlkitTextRecognition = "16.0.1"
 
+# Networking (Slice 3)
+# Aligned with the versions Retrofit 2.11 declares stable as of late 2024.
+retrofit = "2.11.0"
+okhttp = "4.12.0"
+kotlinxSerialization = "1.7.3"
+
+# WorkManager (Slice 3)
+work = "2.9.1"
+hiltWork = "1.2.0"
+
+# Secure token storage (Slice 3)
+# androidx.security-crypto is end-of-life but still functional on minSdk 26+.
+# We only use it for the JWT bearer token; the alternative (writing it to
+# a flat DataStore file) is a known play-target for rooted-device malware.
+securityCrypto = "1.1.0-alpha06"
+
+# Tiny anchor store (Slice 3). The anchor is an opaque Instant — not
+# sensitive — so plaintext DataStore is fine.
+datastorePreferences = "1.1.1"
+
 # Testing
 junit = "4.13.2"
 androidxJunit = "1.2.1"
@@ -78,6 +98,30 @@ androidx-hilt-navigation-compose = { group = "androidx.hilt", name = "hilt-navig
 # Coroutines
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 
+# Networking (Slice 3)
+retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
+okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
+okhttp-logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
+kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
+# The converter ships inside Retrofit itself as of 2.11 — the older
+# com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter is
+# redundant and pulls a second Retrofit onto the classpath.
+retrofit-kotlinx-serialization-converter = { group = "com.squareup.retrofit2", name = "converter-kotlinx-serialization", version.ref = "retrofit" }
+
+# WorkManager (Slice 3)
+# WorkManager is what makes sync survive process death: the on-save enqueue is
+# a durable request, not an in-memory coroutine that dies when the user swipes
+# the app away.
+androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+androidx-hilt-work = { group = "androidx.hilt", name = "hilt-work", version.ref = "hiltWork" }
+ksp-androidx-hilt-work = { group = "androidx.hilt", name = "hilt-compiler", version.ref = "hiltWork" }
+
+# Secure token storage (Slice 3)
+androidx-security-crypto = { group = "androidx.security", name = "security-crypto", version.ref = "securityCrypto" }
+
+# Anchor store (Slice 3)
+androidx-datastore-preferences = { group = "androidx.datastore", name = "datastore-preferences", version.ref = "datastorePreferences" }
+
 # Testing
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 androidx-junit = { group = "androidx.test.ext", name = "junit", version.ref = "androidxJunit" }
@@ -95,5 +139,6 @@ androidx-test-core = { group = "androidx.test", name = "core", version.ref = "an
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 hilt = { id = "com.google.dagger.hilt.android", version.ref = "hilt" }

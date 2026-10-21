@@ -12,6 +12,14 @@
     <!-- Slice 2: in-process CameraX capture for receipt photos. -->
     <uses-permission android:name="android.permission.CAMERA" />
 
+    <!-- Slice 3: backend sync. INTERNET is normal-protection and the
+         Play Store does not flag it; ACCESS_NETWORK_STATE is required by
+         WorkManager's NetworkType.CONNECTED constraint so a sync attempt
+         made while the device is offline fails fast instead of retrying
+         the full back-off window. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!--
         required="false" so the app still installs on a device without a camera.
         A phone with no camera can still use manual entry — OCR is an

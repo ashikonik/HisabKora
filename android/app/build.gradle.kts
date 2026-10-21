@@ -1,10 +1,30 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
 }
+
+// The API base URL is per-machine, not per-source: the emulator reaches the
+// host loopback at 10.0.2.2, a physical device on the same LAN needs the
+// host's LAN IP, and Slice 6's cloud deploy needs a public hostname. Baking
+// any of those into the source would mean editing tracked files per machine,
+// so it comes from local.properties (gitignored) with a fallback for the
+// common emulator case. See docs/deploy.md.
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) file.inputStream().use { stream -> load(stream) }
+}
+val apiBaseUrlRaw: String = localProps.getProperty("hisabkora.apiBaseUrl")
+    ?: "http://10.0.2.2:3000/"
+// Retrofit requires a trailing slash on its base URL; normalise here so a
+// hand-edited local.properties cannot produce a runtime "baseUrl must end
+// in /" crash only in the field.
+val apiBaseUrl: String = apiBaseUrlRaw.removeSuffix("/").plus("/")
 
 android {
     namespace = "com.hisabkora.app"
@@ -20,6 +40,8 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
+
+        buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
     }
 
     buildTypes {
@@ -49,6 +71,9 @@ android {
 
     buildFeatures {
         compose = true
+        // Slice 3 reads the API base URL out of BuildConfig. Will stay on
+        // for the lifetime of the project — it isn't a feature flag.
+        buildConfig = true
     }
 
     packaging {
@@ -97,6 +122,24 @@ dependencies {
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
     implementation(libs.androidx.hilt.navigation.compose)
+
+    // Networking (Slice 3)
+    implementation(libs.retrofit)
+    implementation(libs.okhttp)
+    implementation(libs.okhttp.logging.interceptor)
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.retrofit.kotlinx.serialization.converter)
+
+    // WorkManager (Slice 3)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.hilt.work)
+    ksp(libs.ksp.androidx.hilt.work)
+
+    // Secure token storage (Slice 3)
+    implementation(libs.androidx.security.crypto)
+
+    // Anchor store (Slice 3) — opaque Instant, not sensitive, plaintext is fine.
+    implementation(libs.androidx.datastore.preferences)
 
     // Unit tests
     testImplementation(libs.junit)

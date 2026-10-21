@@ -51,4 +51,22 @@
     <string name="ocr_review_hide_raw">Hide raw text</string>
     <string name="ocr_review_occurred_at">Date</string>
     <string name="ocr_review_date_low">We read this date, but it was ambiguous — please check.</string>
+
+    <!-- Auth (Slice 3) -->
+    <string name="auth_action_sign_in">Sign in</string>
+    <string name="auth_action_register">Create account</string>
+    <string name="auth_action_sign_out">Sign out</string>
+    <string name="auth_label_email">Email</string>
+    <string name="auth_label_password">Password</string>
+    <string name="auth_label_display_name">Display name (optional)</string>
+    <string name="auth_toggle_to_register">Need an account? Register</string>
+    <string name="auth_toggle_to_login">Already have an account? Sign in</string>
+    <string name="auth_password_min">At least 8 characters</string>
+
+    <!-- Sync status chip on the dashboard (Slice 3) -->
+    <string name="sync_state_offline">Offline</string>
+    <string name="sync_state_synced">Synced</string>
+    <string name="sync_state_in_flight">Syncing…</string>
+    <string name="sync_state_pending">Pending (%1$d)</string>
+    <string name="sync_state_failed">Sync failed — tap to retry</string>
 </resources>
