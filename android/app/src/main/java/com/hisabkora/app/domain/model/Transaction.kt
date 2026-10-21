@@ -11,7 +11,8 @@ import java.util.UUID
  * the amount, kind, merchant/source label, an optional note, and a
  * server-side UUID + epoch-millis timestamp.
  *
- * Slice 3 adds: accountId, syncStatus, serverId, source (MANUAL | OCR | SMS).
+ * Slice 2 adds: source (MANUAL | OCR). Slice 4 adds: SMS.
+ * Slice 3 adds: accountId, syncStatus, serverId.
  * Slice 5 adds: groupId, paidById, splits.
  */
 data class Transaction(
@@ -22,4 +23,18 @@ data class Transaction(
     val merchant: String,
     val note: String?,
     val occurredAt: Instant,
+    /** How this row entered the ledger. Slice 2 introduces the distinction. */
+    val source: TransactionSource = TransactionSource.MANUAL,
 )
+
+/**
+ * Provenance of a transaction — which capture path produced it.
+ *
+ * Slice 2 introduces this so OCR-scanned receipts are distinguishable from
+ * hand-typed ones without re-deriving anything at read time. Slice 4 adds
+ * [SMS] for the sideload-only SMS-capture flavour.
+ */
+enum class TransactionSource {
+    MANUAL,
+    OCR,
+}
