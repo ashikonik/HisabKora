@@ -25,4 +25,30 @@
 
     <!-- FAB -->
     <string name="fab_add_transaction">Add transaction</string>
+    <string name="fab_scan_receipt">Scan receipt</string>
+
+    <!-- Receipt OCR — scan -->
+    <string name="ocr_scan_title">Scan receipt</string>
+    <string name="ocr_scan_action_capture">Capture</string>
+    <string name="ocr_scan_action_recapture">Retake</string>
+    <string name="ocr_scan_permission_rationale">HisabKora needs the camera to read your receipt. Your photo is processed on this device and is never uploaded.</string>
+    <string name="ocr_scan_permission_denied">Camera access is off. Enable it in Settings to scan receipts, or add the transaction manually.</string>
+    <string name="ocr_scan_action_settings">Open settings</string>
+    <string name="ocr_scan_action_manual">Enter manually</string>
+    <string name="ocr_scan_status_recognising">Reading receipt…</string>
+    <string name="ocr_scan_status_capture_failed">Could not capture the photo. Try again.</string>
+    <string name="ocr_scan_error_no_text">No text found. Try again in better light, or enter the details yourself.</string>
+    <string name="ocr_scan_hint">Fill the frame with the receipt</string>
+
+    <!-- Receipt OCR — review -->
+    <string name="ocr_review_title">Review scanned receipt</string>
+    <string name="ocr_review_banner_high">Receipt read. Please confirm before saving.</string>
+    <string name="ocr_review_banner_partial">Read %1$d of 3 fields. Please check the highlighted ones.</string>
+    <string name="ocr_review_banner_none">Couldn\'t read this receipt. Retake the photo, or enter the details yourself.</string>
+    <string name="ocr_review_badge_check">Check this</string>
+    <string name="ocr_review_badge_none">Not found</string>
+    <string name="ocr_review_show_raw">Show raw text</string>
+    <string name="ocr_review_hide_raw">Hide raw text</string>
+    <string name="ocr_review_occurred_at">Date</string>
+    <string name="ocr_review_date_low">We read this date, but it was ambiguous — please check.</string>
 </resources>

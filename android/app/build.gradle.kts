@@ -78,6 +78,16 @@ dependencies {
     // Coroutines
     implementation(libs.kotlinx.coroutines.android)
 
+    // CameraX — all four are required; missing one fails at runtime only.
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.view)
+
+    // On-device OCR. Bundled variant: the model ships in the APK so the app
+    // does not depend on Google Play Services (docs/PLAN.md). Costs ~10MB.
+    implementation(libs.google.mlkit.text.recognition)
+
     // Room
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)

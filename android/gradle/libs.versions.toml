@@ -16,6 +16,13 @@ navigationCompose = "2.8.2"
 # Persistence
 room = "2.6.1"
 
+# Camera + on-device OCR (Slice 2)
+# ML Kit "bundled" ships the model inside the APK — no Play Services required.
+# The unbundled variant would be smaller but needs Google Play Services, which
+# docs/PLAN.md forbids. Cost of this choice is ~10MB of APK size.
+camerax = "1.4.0"
+mlkitTextRecognition = "16.0.1"
+
 # Testing
 junit = "4.13.2"
 androidxJunit = "1.2.1"
@@ -48,6 +55,20 @@ androidx-navigation-compose = { group = "androidx.navigation", name = "navigatio
 androidx-room-runtime = { group = "androidx.room", name = "room-runtime", version.ref = "room" }
 androidx-room-ktx = { group = "androidx.room", name = "room-ktx", version.ref = "room" }
 androidx-room-compiler = { group = "androidx.room", name = "room-compiler", version.ref = "room" }
+
+# CameraX — all four artifacts are required together; omitting any one of them
+# fails at runtime, not at compile time, so they are declared as a set.
+androidx-camera-core = { group = "androidx.camera", name = "camera-core", version.ref = "camerax" }
+androidx-camera-camera2 = { group = "androidx.camera", name = "camera-camera2", version.ref = "camerax" }
+androidx-camera-lifecycle = { group = "androidx.camera", name = "camera-lifecycle", version.ref = "camerax" }
+androidx-camera-view = { group = "androidx.camera", name = "camera-view", version.ref = "camerax" }
+
+# ML Kit text recognition (Latin).
+# Note the artifact is plain "text-recognition" — there is no
+# "text-recognition-bundled". The bundled (ships-model-in-APK, no Google Play
+# Services required) variant is the base artifact; the unbundled variant is
+# the separate "com.google.android.gms:play-services-mlkit-text-recognition".
+google-mlkit-text-recognition = { group = "com.google.mlkit", name = "text-recognition", version.ref = "mlkitTextRecognition" }
 
 # Hilt
 hilt-android = { group = "com.google.dagger", name = "hilt-android", version.ref = "hilt" }

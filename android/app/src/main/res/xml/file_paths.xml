@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    FileProvider roots for Slice 2 receipt capture.
+
+    Deliberately narrow: only a "receipts" subdirectory of the app's cache dir
+    is exposed. Captured images live in cache (cleared by the OS under storage
+    pressure) and are never shared outside the app — the authority is only
+    granted transiently to CameraX when it writes the JPEG.
+
+    See docs/PLAN.md §Out of Scope: Slice 2 does not persist the captured
+    image against a Transaction. Retaining it is a follow-up with its own
+    storage policy.
+-->
+<paths>
+    <cache-path
+        name="receipts"
+        path="receipts/" />
+</paths>

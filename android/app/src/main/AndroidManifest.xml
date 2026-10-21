@@ -1,14 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Slice 1 deliberately omits INTERNET, READ_SMS, RECEIVE_SMS, CAMERA.
-    Slice 1 only needs manual entry — no permissions required.
-
-    Permissions are re-introduced per-slice per docs/PLAN.md:
-      Slice 2  CAMERA                       (receipt OCR)
+    Permissions are introduced per-slice per docs/PLAN.md:
+      Slice 2  CAMERA                       (receipt OCR) — declared below
       Slice 3  INTERNET, ACCESS_NETWORK_STATE (sync)
       Slice 4  READ_SMS, RECEIVE_SMS        (sideload-only variant, opt-in)
+
+    Slice 1 deliberately omitted all of these.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Slice 2: in-process CameraX capture for receipt photos. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+
+    <!--
+        required="false" so the app still installs on a device without a camera.
+        A phone with no camera can still use manual entry — OCR is an
+        enhancement, never the only path to recording a transaction.
+    -->
+    <uses-feature
+        android:name="android.hardware.camera"
+        android:required="false" />
 
     <application
         android:name=".HisabKoraApp"
@@ -32,6 +43,22 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!--
+            Grants CameraX temporary read/write access to the capture file in
+            our own cache dir. Exposed under a narrow cache-path only — we do
+            not hand out access to the whole files dir, and the captured image
+            is never shared outside the app (Slice 2 keeps the JPEG in cache).
+        -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
     </application>
 
 </manifest>
