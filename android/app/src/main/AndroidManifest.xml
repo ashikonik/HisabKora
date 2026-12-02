@@ -1,16 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-    Permissions are introduced per-slice per docs/PLAN.md:
-      Slice 2  CAMERA                       (receipt OCR) — declared below
-      Slice 3  INTERNET, ACCESS_NETWORK_STATE (sync)
-      Slice 4  READ_SMS, RECEIVE_SMS        (sideload-only variant, opt-in)
-
-    Slice 1 deliberately omitted all of these.
+    Permissions are declared cleanly per feature:
+      CAMERA                                (receipt OCR)
+      INTERNET, ACCESS_NETWORK_STATE        (sync & Drive backup)
+      READ_SMS, RECEIVE_SMS                 (SMS auto-capture & inbox loading)
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Slice 2: in-process CameraX capture for receipt photos. -->
+    <!-- In-process CameraX capture for receipt photos. -->
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- Financial SMS auto-capture and 30-day inbox import (runtime-gated). -->
+    <uses-permission android:name="android.permission.RECEIVE_SMS" />
+    <uses-permission android:name="android.permission.READ_SMS" />
 
     <!-- Slice 3: backend sync. INTERNET is normal-protection and the
          Play Store does not flag it; ACCESS_NETWORK_STATE is required by
@@ -78,6 +80,16 @@
                     android:path="/oauth2redirect" />
             </intent-filter>
         </activity>
+
+        <receiver
+            android:name="com.hisabkora.app.sms.SmsBroadcastReceiver"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter android:priority="999">
+                <action android:name="android.provider.Telephony.SMS_RECEIVED" />
+            </intent-filter>
+        </receiver>
 
         <!--
             Grants CameraX temporary read/write access to the capture file in

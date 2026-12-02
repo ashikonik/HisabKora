@@ -23,7 +23,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class SideloadSmsCaptureCapability @Inject constructor(
+class DeviceSmsCaptureCapability @Inject constructor(
     @ApplicationContext private val context: Context,
     private val ingestionUseCase: SmsIngestionUseCase,
     private val syncScheduler: SyncScheduler,
@@ -92,11 +92,11 @@ class SideloadSmsCaptureCapability @Inject constructor(
 
 @Module
 @InstallIn(SingletonComponent::class)
-abstract class SideloadSmsModule {
+abstract class DeviceSmsModule {
 
     @Binds
     @Singleton
     abstract fun bindSmsCaptureCapability(
-        impl: SideloadSmsCaptureCapability,
+        impl: DeviceSmsCaptureCapability,
     ): SmsCaptureCapability
 }

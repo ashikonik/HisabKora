@@ -115,18 +115,6 @@ android {
             it.forkEvery = 0
         }
     }
-
-    flavorDimensions += "distribution"
-    productFlavors {
-        create("standard") {
-            dimension = "distribution"
-        }
-        create("sideload") {
-            dimension = "distribution"
-            applicationIdSuffix = ".sideload"
-            versionNameSuffix = "-sideload"
-        }
-    }
 }
 
 dependencies {

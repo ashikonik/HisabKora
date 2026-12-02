@@ -1,11 +1,8 @@
 package com.hisabkora.app.domain.sms
 
 /**
- * Flavor-level capability boundary for SMS capture.
- *
- * The `standard` (Play-safe) flavor binds a no-op implementation with zero
- * SMS permissions in its merged manifest. The `sideload` flavor binds a
- * real receiver + inbox importer gated by runtime permissions.
+ * Capability boundary for SMS capture & historical inbox scanning so ViewModels
+ * stay unit-testable in plain JVM tests without Android telephony APIs.
  */
 interface SmsCaptureCapability {
     val isSmsCaptureSupported: Boolean

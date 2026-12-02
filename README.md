@@ -13,7 +13,7 @@ for reference.
 
 | Epic | Features Implemented |
 |------|----------------------|
-| **1.0 SMS Capture** | Dual-flavor builds: `standard` (Play-safe, zero SMS permissions) vs `sideload` (`READ_SMS` + `RECEIVE_SMS`), OTP/personal/promo filter, BD MFS (`bKash`, `Nagad`, `Rocket`, `Upay`), Bank/Card, and Utility/Telco parsers, `TxnID` deduplication, historical inbox import, and `Needs Review` queue for unparsed SMS |
+| **1.0 SMS Capture** | Unified Android app includes OTP/personal/promo filter, BD MFS (`bKash`, `Nagad`, `Rocket`, `Upay`), Bank/Card, and Utility/Telco parsers, `TxnID` deduplication, 30-day historical SMS inbox loading, and `Needs Review` queue for unparsed SMS (`v1.0-dual-flavor` tag preserves the earlier Play/sideload split) |
 | **2.0 Receipt OCR** | CameraX capture + Gallery Photo Picker, bundled on-device ML Kit OCR (amount, merchant, date, confidence badges), saved receipt attachment preview, and automatic SMS + Receipt duplicate merge |
 | **3.0 Core Ledger & Wallets** | Room v4 offline ledger (`sums amount_minor` signed paisa), full CRUD (create/edit/delete), multi-wallet balances (`Cash`, `bKash`, `Nagad`, `Rocket`, `Upay`, `Bank Card`), search, category/account filters |
 | **4.0 Categorisation** | Automatic Bangladeshi merchant inference + user-learned `merchant_category_rules` synced across Android, Backend, and Web |
@@ -27,7 +27,7 @@ Future scope (deferred): Budgeting alerts and Shared Expense Groups.
 ```
 HisabKora/
 ├── docs/           specs, PLAN.md, google-drive-setup.md, real-device-testing.md, deploy.md
-├── android/        Kotlin · Compose · Hilt · Room (standard & sideload flavors)
+├── android/        Kotlin · Compose · Hilt · Room (Camera OCR + SMS Capture unified app)
 ├── backend/        Node.js · TypeScript · Fastify · Drizzle · Postgres
 ├── web/            React · Vite · TanStack Query · Recharts · Tailwind
 ├── infra/          docker-compose.yml (postgres + api + web) + .env.example
@@ -38,7 +38,7 @@ HisabKora/
 
 - **Room is the source of truth on Android.** Signing in to backend sync is optional.
 - **Zero external cloud SaaS dependencies:** self-hosted Postgres/API/Web via Docker Compose, zero email/OTP SaaS (offline `HKRC-...` recovery codes), zero external PDF/Excel/Drive SDK bloat.
-- **Play-safe separation:** `./gradlew :app:assembleStandardDebug` (and `StandardRelease`) declares **zero** SMS permissions; `./gradlew :app:assembleSideloadDebug` (and `SideloadRelease`) adds `READ_SMS`/`RECEIVE_SMS` (`com.hisabkora.app.sideload`).
+- **Single full-featured build:** `HisabKora` bundles both on-device receipt scanning (`CAMERA`) and runtime-gated BD SMS capture & 30-day inbox import (`READ_SMS`/`RECEIVE_SMS`). The previous two-flavor split (`standard` vs `sideload`) remains preserved as git tag `v1.0-dual-flavor`.
 - **Google Drive backups are end-to-end encrypted on device** (PBKDF2WithHmacSHA256 + AES-256-GCM) inside the hidden `appDataFolder`, matching WhatsApp backup isolation. See [docs/google-drive-setup.md](docs/google-drive-setup.md).
 
 ## Local Quick Start
@@ -61,13 +61,13 @@ node scripts/test-backend.mjs
 npm --prefix web run typecheck && npm --prefix web run test && npm --prefix web run build
 ```
 
-### 3. Android Flavors & Release APKs
+### 3. Android Unified App & Signed Release APK
 
 ```sh
 cd android
-./gradlew :app:testStandardDebugUnitTest :app:testSideloadDebugUnitTest --offline --no-daemon --max-workers=1
-./gradlew :app:assembleStandardDebug :app:assembleSideloadDebug --offline --no-daemon --max-workers=1
-./gradlew :app:assembleStandardRelease :app:assembleSideloadRelease --offline --no-daemon --max-workers=1
+./gradlew :app:testDebugUnitTest --offline --no-daemon --max-workers=1
+./gradlew :app:assembleDebug --offline --no-daemon --max-workers=1
+./gradlew :app:assembleRelease --offline --no-daemon --max-workers=1
 ```
 
 Signed release builds read keystore settings from gitignored `android/local.properties` (`hisabkora.storeFile`, `hisabkora.storePassword`, `hisabkora.keyAlias`, `hisabkora.keyPassword`, `hisabkora.googleDriveClientId`).
