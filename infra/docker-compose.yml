@@ -15,9 +15,9 @@ services:
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      POSTGRES_USER: hisabkora
-      POSTGRES_PASSWORD: hisabkora
-      POSTGRES_DB: hisabkora
+      POSTGRES_USER: ${POSTGRES_USER:-hisabkora}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-hisabkora}
+      POSTGRES_DB: ${POSTGRES_DB:-hisabkora}
     # Host port 55432 by default (override HOST_PG_PORT=5432 to match a clean
     # dev box). Local dev commonly hits 5432 with another stack already —
     # using an off-default here keeps the hisabkora stack drop-in.
@@ -26,7 +26,7 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U hisabkora -d hisabkora"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-hisabkora} -d ${POSTGRES_DB:-hisabkora}"]
       interval: 5s
       timeout: 3s
       retries: 20
@@ -43,12 +43,12 @@ services:
       NODE_ENV: production
       HOST: 0.0.0.0
       PORT: "3000"
-      DATABASE_URL: postgres://hisabkora:hisabkora@postgres:5432/hisabkora
-      JWT_SECRET: ${HISABKORA_JWT_SECRET:-dev-only-change-me-for-prod-please-do-not-ship}
+      DATABASE_URL: postgres://${POSTGRES_USER:-hisabkora}:${POSTGRES_PASSWORD:-hisabkora}@postgres:5432/${POSTGRES_DB:-hisabkora}
+      JWT_SECRET: ${HISABKORA_JWT_SECRET:?Set HISABKORA_JWT_SECRET in infra/.env}
       LOG_LEVEL: info
       CORS_ORIGINS: ${HISABKORA_CORS_ORIGINS:-http://localhost:5173,http://localhost:8080}
     ports:
-      - "3000:3000"
+      - "${HOST_API_PORT:-3000}:3000"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/v1/health > /dev/null || exit 1"]
       interval: 10s

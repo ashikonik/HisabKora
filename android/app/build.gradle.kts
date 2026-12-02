@@ -25,6 +25,14 @@ val apiBaseUrlRaw: String = localProps.getProperty("hisabkora.apiBaseUrl")
 // hand-edited local.properties cannot produce a runtime "baseUrl must end
 // in /" crash only in the field.
 val apiBaseUrl: String = apiBaseUrlRaw.removeSuffix("/").plus("/")
+val googleDriveClientId: String = localProps.getProperty("hisabkora.googleDriveClientId") ?: ""
+val releaseStoreFile: java.io.File? = localProps.getProperty("hisabkora.storeFile")
+    ?.takeIf { it.isNotBlank() }
+    ?.let { path ->
+        val candidate = java.io.File(path)
+        if (candidate.isAbsolute) candidate else rootProject.file(path)
+    }
+    ?.takeIf { it.exists() }
 
 android {
     namespace = "com.hisabkora.app"
@@ -42,6 +50,18 @@ android {
         vectorDrawables.useSupportLibrary = true
 
         buildConfigField("String", "API_BASE_URL", "\"$apiBaseUrl\"")
+        buildConfigField("String", "GOOGLE_DRIVE_CLIENT_ID", "\"$googleDriveClientId\"")
+    }
+
+    signingConfigs {
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = releaseStoreFile
+                storePassword = localProps.getProperty("hisabkora.storePassword") ?: ""
+                keyAlias = localProps.getProperty("hisabkora.keyAlias") ?: ""
+                keyPassword = localProps.getProperty("hisabkora.keyPassword") ?: ""
+            }
+        }
     }
 
     buildTypes {
@@ -53,6 +73,7 @@ android {
         release {
             // enable R8 in a later slice
             isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
