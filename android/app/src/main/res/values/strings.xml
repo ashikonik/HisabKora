@@ -113,6 +113,22 @@
     <string name="auth_error_email_invalid">That does not look like an email address</string>
     <string name="auth_error_password_required">Enter your password</string>
 
+    <!-- Needs review & SMS import -->
+    <string name="review_title">Needs Review</string>
+    <string name="review_empty">Everything looks clean — no unparsed SMS, duplicates, or uncategorised entries.</string>
+    <string name="review_standard_build_notice">SMS auto-capture is enabled in the sideload APK build. Use receipt scan or manual entry here.</string>
+    <string name="review_sms_import_title">Import past financial SMS</string>
+    <string name="review_sms_import_desc">Scan the last 30 days of bKash, Nagad, Rocket, Upay, and bank SMS on this device. Your SMS stay offline unless you sync.</string>
+    <string name="review_sms_import_action">Scan SMS inbox</string>
+    <string name="review_sms_scanning">Scanning SMS…</string>
+    <string name="action_skip">Skip</string>
+    <string name="review_section_duplicates">Possible SMS + Receipt Duplicates</string>
+    <string name="review_section_unparsed_sms">Unparsed Financial SMS</string>
+    <string name="review_section_uncategorised">Uncategorised Transactions</string>
+    <string name="review_action_convert">Convert</string>
+    <string name="review_action_dismiss">Dismiss</string>
+    <string name="review_action_categorise">Categorise</string>
+
     <!-- Sync status chip on the dashboard -->
     <string name="sync_state_offline">Offline</string>
     <string name="sync_state_synced">Synced</string>

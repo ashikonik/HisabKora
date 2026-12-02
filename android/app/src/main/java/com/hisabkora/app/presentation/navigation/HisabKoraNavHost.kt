@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -33,6 +34,7 @@ import com.hisabkora.app.presentation.detail.TransactionDetailScreen
 import com.hisabkora.app.presentation.entry.EntryScreen
 import com.hisabkora.app.presentation.ocr.OcrReviewScreen
 import com.hisabkora.app.presentation.ocr.OcrScanScreen
+import com.hisabkora.app.presentation.review.NeedsReviewScreen
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -43,6 +45,7 @@ object Routes {
     const val ENTRY_EDIT = "entry/edit/{id}"
     const val DETAIL = "transaction/{id}"
     const val CATEGORY_RULES = "category-rules"
+    const val NEEDS_REVIEW = "needs-review"
     const val OCR_SCAN = "ocr/scan"
     const val AUTH = "auth"
     const val OCR_REVIEW = "ocr/review?raw={raw}&staged={staged}"
@@ -76,7 +79,9 @@ fun HisabKoraNavHost(
     val currentRoute = backStackEntry?.destination?.route
     var selectedAccountFilter by remember { mutableStateOf<AccountTag?>(null) }
 
-    val showBottomBar = currentRoute == Routes.DASHBOARD || currentRoute == Routes.ACCOUNTS
+    val showBottomBar = currentRoute == Routes.DASHBOARD ||
+        currentRoute == Routes.ACCOUNTS ||
+        currentRoute == Routes.NEEDS_REVIEW
 
     Scaffold(
         modifier = modifier,
@@ -104,6 +109,17 @@ fun HisabKoraNavHost(
                         },
                         icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null) },
                         label = { Text(stringResource(R.string.nav_accounts)) },
+                    )
+                    NavigationBarItem(
+                        selected = currentRoute == Routes.NEEDS_REVIEW,
+                        onClick = {
+                            navController.navigate(Routes.NEEDS_REVIEW) {
+                                popUpTo(Routes.DASHBOARD)
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_review)) },
                     )
                 }
             }
@@ -148,6 +164,12 @@ fun HisabKoraNavHost(
 
             composable(Routes.CATEGORY_RULES) {
                 CategoryRulesScreen(onBack = { navController.popBackStack() })
+            }
+
+            composable(Routes.NEEDS_REVIEW) {
+                NeedsReviewScreen(
+                    onOpenTransaction = { id -> navController.navigate(Routes.entryEdit(id)) },
+                )
             }
 
             composable(

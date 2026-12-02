@@ -106,8 +106,20 @@ android {
 
     testOptions {
         unitTests.all {
-            it.maxHeapSize = "512m"
+            it.maxHeapSize = "384m"
             it.forkEvery = 0
+        }
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("standard") {
+            dimension = "distribution"
+        }
+        create("sideload") {
+            dimension = "distribution"
+            applicationIdSuffix = ".sideload"
+            versionNameSuffix = "-sideload"
         }
     }
 }
