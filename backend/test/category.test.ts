@@ -16,7 +16,8 @@ describe('category inference', () => {
   it('classifies income keywords and leaves unknown merchants uncategorised', () => {
     expect(inferCategory({ merchant: 'October Salary', kind: 'INCOME' })).toBe('SALARY');
     expect(inferCategory({ merchant: 'Received from Rahim', kind: 'INCOME' })).toBe('RECEIVED_MONEY');
-    expect(inferCategory({ merchant: 'Corner Tea Stall XYZ', kind: 'EXPENSE' })).toBe('UNCATEGORISED');
+    expect(inferCategory({ merchant: 'Corner Tea Stall', kind: 'EXPENSE' })).toBe('FOOD');
+    expect(inferCategory({ merchant: 'Unknown Vendor 42', kind: 'EXPENSE' })).toBe('UNCATEGORISED');
   });
 
   it('normalizes merchant keys consistently', () => {
