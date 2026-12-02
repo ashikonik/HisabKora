@@ -3,6 +3,7 @@ package com.hisabkora.app.presentation.navigation
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Icon
@@ -27,6 +28,7 @@ import androidx.navigation.navArgument
 import com.hisabkora.app.R
 import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.presentation.accounts.AccountsScreen
+import com.hisabkora.app.presentation.analytics.AnalyticsScreen
 import com.hisabkora.app.presentation.auth.AuthScreen
 import com.hisabkora.app.presentation.category.CategoryRulesScreen
 import com.hisabkora.app.presentation.dashboard.DashboardScreen
@@ -41,6 +43,7 @@ import java.net.URLEncoder
 object Routes {
     const val DASHBOARD = "dashboard"
     const val ACCOUNTS = "accounts"
+    const val ANALYTICS = "analytics"
     const val ENTRY = "entry"
     const val ENTRY_EDIT = "entry/edit/{id}"
     const val DETAIL = "transaction/{id}"
@@ -81,6 +84,7 @@ fun HisabKoraNavHost(
 
     val showBottomBar = currentRoute == Routes.DASHBOARD ||
         currentRoute == Routes.ACCOUNTS ||
+        currentRoute == Routes.ANALYTICS ||
         currentRoute == Routes.NEEDS_REVIEW
 
     Scaffold(
@@ -109,6 +113,17 @@ fun HisabKoraNavHost(
                         },
                         icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null) },
                         label = { Text(stringResource(R.string.nav_accounts)) },
+                    )
+                    NavigationBarItem(
+                        selected = currentRoute == Routes.ANALYTICS,
+                        onClick = {
+                            navController.navigate(Routes.ANALYTICS) {
+                                popUpTo(Routes.DASHBOARD)
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = { Icon(Icons.Filled.BarChart, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_analytics)) },
                     )
                     NavigationBarItem(
                         selected = currentRoute == Routes.NEEDS_REVIEW,
@@ -150,6 +165,12 @@ fun HisabKoraNavHost(
                             launchSingleTop = true
                         }
                     },
+                )
+            }
+
+            composable(Routes.ANALYTICS) {
+                AnalyticsScreen(
+                    onTransactionClick = { id -> navController.navigate(Routes.detail(id)) },
                 )
             }
 

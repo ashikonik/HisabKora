@@ -129,6 +129,18 @@
     <string name="review_action_dismiss">Dismiss</string>
     <string name="review_action_categorise">Categorise</string>
 
+    <!-- Analytics & export -->
+    <string name="analytics_title">Analytics</string>
+    <string name="analytics_income">Income</string>
+    <string name="analytics_expense">Expense</string>
+    <string name="analytics_net">Net</string>
+    <string name="analytics_category_breakdown">Spending by Category</string>
+    <string name="analytics_daily_trend">Daily Expense Trend</string>
+    <string name="analytics_export_pdf">Export PDF</string>
+    <string name="analytics_export_xlsx">Export Excel</string>
+    <string name="analytics_empty_month">No transactions recorded in this month.</string>
+    <string name="analytics_all_categories">All categories</string>
+
     <!-- Sync status chip on the dashboard -->
     <string name="sync_state_offline">Offline</string>
     <string name="sync_state_synced">Synced</string>
