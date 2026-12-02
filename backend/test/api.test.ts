@@ -6,10 +6,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { eq } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
+import postgres from 'postgres';
 import { buildApp } from '../src/server.js';
 import type { Config } from '../src/config.js';
 import type { Database } from '../src/db/index.js';
 import { createDatabase } from '../src/db/index.js';
+import { applySchema } from '../src/db/ddl.js';
 import { transactions, users } from '../src/db/schema.js';
 
 const TEST_DB_URL =
@@ -36,13 +38,20 @@ const config: Config = {
 };
 
 beforeAll(async () => {
+  // Apply the same idempotent DDL the container entrypoint runs. This is
+  // deliberately part of the test setup: a test suite that silently
+  // depends on a human having run `npm run db:migrate` will fail for the
+  // next person (and did).
+  const migrationSql = postgres(TEST_DB_URL, { max: 1, onnotice: () => {} });
+  try {
+    await applySchema(migrationSql);
+  } finally {
+    await migrationSql.end({ timeout: 5 });
+  }
+
   dbHandle = createDatabase(config);
   app = await buildApp({ config, db: dbHandle.db });
   await app.ready();
-  // Migrations live in `src/db/migrate.ts`; in Docker we run them on
-  // container start. Here we apply the same DDL inline so the test
-  // doesn't depend on the migrate script having run.
-  await app.inject({ method: 'GET', url: '/api/v1/health' });
   await dbHandle.db.delete(transactions);
   await dbHandle.db.delete(users);
 });
@@ -121,6 +130,31 @@ describe('transactions', () => {
   async function authedToken(): Promise<string> {
     const { token } = await register('carol@example.test');
     return token;
+  }
+
+  async function sync(
+    token: string,
+    payload: Record<string, unknown>,
+  ) {
+    return app.inject({
+      method: 'POST',
+      url: '/api/v1/transactions/sync',
+      headers: { authorization: `Bearer ${token}` },
+      payload,
+    });
+  }
+
+  function change(overrides: Record<string, unknown> = {}) {
+    return {
+      id: '55555555-5555-4555-8555-555555555555',
+      kind: 'EXPENSE',
+      amountMinor: -1250,
+      currency: 'BDT',
+      merchant: 'Tea',
+      note: null,
+      occurredAt: '2026-10-07T00:00:00.000Z',
+      ...overrides,
+    };
   }
 
   it('requires a JWT', async () => {
@@ -226,6 +260,225 @@ describe('transactions', () => {
     // But the DB row is still there, soft-deleted.
     const [row] = await dbHandle.db.select().from(transactions).where(eq(transactions.id, id));
     expect(row?.deletedAt).not.toBeNull();
+  });
+
+  it('accepts a first sync that omits the optional since field', async () => {
+    const token = await authedToken();
+
+    const push = await sync(token, {
+      changes: [change({ id: '12121212-1212-4212-8212-121212121212' })],
+    });
+
+    expect(push.statusCode, push.body).toBe(200);
+    expect(push.json().applied).toHaveLength(1);
+  });
+
+  it('rejects a cross-user id collision without reassigning the row', async () => {
+    const alice = await register('alice-collision@example.test');
+    const bob = await register('bob-collision@example.test');
+    const id = '13131313-1313-4313-8313-131313131313';
+
+    await sync(alice.token, {
+      changes: [change({ id, merchant: 'Alice row' })],
+    });
+
+    const attack = await sync(bob.token, {
+      changes: [change({ id, merchant: 'Bob overwrite' })],
+    });
+
+    expect(attack.statusCode, attack.body).toBe(200);
+    expect(attack.json().conflicts).toEqual([
+      expect.objectContaining({ id, reason: 'id_collision' }),
+    ]);
+
+    const [row] = await dbHandle.db.select().from(transactions).where(eq(transactions.id, id));
+    expect(row?.userId).toBe(alice.user.id);
+    expect(row?.merchant).toBe('Alice row');
+  });
+
+  it('normalizes a legacy positive expense into a signed amount', async () => {
+    const token = await authedToken();
+    const id = '66666666-6666-4666-8666-666666666666';
+
+    const push = await sync(token, {
+      since: null,
+      changes: [change({ id, amountMinor: 1250 })],
+    });
+    expect(push.statusCode, push.body).toBe(200);
+
+    const list = await app.inject({
+      method: 'GET',
+      url: '/api/v1/transactions',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(list.json().transactions[0].amountMinor).toBe(-1250);
+
+    const [row] = await dbHandle.db.select().from(transactions).where(eq(transactions.id, id));
+    expect(row?.amountMinor).toBe(-1250n);
+  });
+
+  it('accepts a newer client update after the server row exists', async () => {
+    const token = await authedToken();
+    const id = '77777777-7777-4777-8777-777777777777';
+
+    await sync(token, {
+      since: null,
+      changes: [change({ id, merchant: 'Before', updatedAt: '2026-10-07T00:00:00.000Z' })],
+    });
+
+    const push = await sync(token, {
+      since: null,
+      changes: [change({ id, merchant: 'After', updatedAt: '2026-10-07T00:00:01.000Z' })],
+    });
+
+    expect(push.statusCode, push.body).toBe(200);
+    expect(push.json().conflicts).toEqual([]);
+    const [row] = await dbHandle.db.select().from(transactions).where(eq(transactions.id, id));
+    expect(row?.merchant).toBe('After');
+  });
+
+  it('reports an older client update as a conflict and keeps the server copy', async () => {
+    const token = await authedToken();
+    const id = '88888888-8888-4888-8888-888888888888';
+
+    await sync(token, {
+      since: null,
+      changes: [change({ id, merchant: 'Server', updatedAt: '2026-10-07T00:00:02.000Z' })],
+    });
+
+    const push = await sync(token, {
+      since: null,
+      changes: [change({ id, merchant: 'Stale', updatedAt: '2026-10-07T00:00:01.000Z' })],
+    });
+
+    expect(push.statusCode, push.body).toBe(200);
+    expect(push.json().conflicts).toEqual([
+      expect.objectContaining({ id, reason: 'server_newer' }),
+    ]);
+    const [row] = await dbHandle.db.select().from(transactions).where(eq(transactions.id, id));
+    expect(row?.merchant).toBe('Server');
+  });
+
+  it('returns the server row for a conflict even when it predates the client cursor', async () => {
+    const token = await authedToken();
+    const id = '89898989-8989-4989-8989-898989898989';
+
+    await sync(token, {
+      since: null,
+      changes: [change({ id, merchant: 'Server', updatedAt: '2026-10-07T00:00:02.000Z' })],
+    });
+
+    const push = await sync(token, {
+      since: '2026-10-08T00:00:00.000Z',
+      changes: [change({ id, merchant: 'Stale', updatedAt: '2026-10-07T00:00:01.000Z' })],
+    });
+
+    expect(push.statusCode, push.body).toBe(200);
+    expect(push.json().conflicts).toHaveLength(1);
+    expect(push.json().transactions).toEqual([
+      expect.objectContaining({ id, merchant: 'Server' }),
+    ]);
+  });
+
+  it('accepts a minimal tombstone containing only the id', async () => {
+    const token = await authedToken();
+    const id = '99999999-9999-4999-8999-999999999999';
+
+    await sync(token, { since: null, changes: [change({ id })] });
+    const deletion = await sync(token, {
+      since: null,
+      changes: [{ id, deleted: true }],
+    });
+
+    expect(deletion.statusCode, deletion.body).toBe(200);
+    expect(deletion.json().applied).toContain(id);
+
+    const [row] = await dbHandle.db.select().from(transactions).where(eq(transactions.id, id));
+    expect(row?.deletedAt).not.toBeNull();
+  });
+
+  it('returns tombstones on the pull side so other devices can converge', async () => {
+    const token = await authedToken();
+    const id = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    await sync(token, { since: null, changes: [change({ id })] });
+    await sync(token, {
+      since: null,
+      changes: [{ id, deleted: true }],
+    });
+
+    const pulled = await sync(token, { since: null, changes: [] });
+
+    expect(pulled.statusCode, pulled.body).toBe(200);
+    const tombstone = pulled.json().transactions.find(
+      (row: { id: string }) => row.id === id,
+    );
+    expect(tombstone).toMatchObject({ id, deleted: true });
+  });
+
+  it('advances the pull cursor when a page is full so the next sync can continue', async () => {
+    const token = await authedToken();
+
+    await sync(token, {
+      since: null,
+      changes: [
+        change({
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1',
+          updatedAt: '2026-10-07T00:00:01.000Z',
+        }),
+        change({
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2',
+          updatedAt: '2026-10-07T00:00:02.000Z',
+        }),
+        change({
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3',
+          updatedAt: '2026-10-07T00:00:03.000Z',
+        }),
+      ],
+    });
+
+    const first = await sync(token, { since: null, changes: [], limit: 2 });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json().transactions).toHaveLength(2);
+
+    const second = await sync(token, {
+      since: first.json().serverTime,
+      sinceId: first.json().serverId,
+      changes: [],
+      limit: 2,
+    });
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().transactions).toHaveLength(1);
+    expect(second.json().transactions[0].id).toBe('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb3');
+  });
+
+  it('uses the id tie-breaker when a page boundary splits equal timestamps', async () => {
+    const token = await authedToken();
+    const at = '2026-10-09T00:00:00.000Z';
+
+    await sync(token, {
+      since: null,
+      changes: [
+        change({ id: '14141414-1414-4414-8414-141414141411', updatedAt: at }),
+        change({ id: '14141414-1414-4414-8414-141414141412', updatedAt: at }),
+        change({ id: '14141414-1414-4414-8414-141414141413', updatedAt: at }),
+      ],
+    });
+
+    const first = await sync(token, { since: null, changes: [], limit: 2 });
+    expect(first.statusCode, first.body).toBe(200);
+    expect(first.json().transactions).toHaveLength(2);
+    expect(first.json().serverId).toBeTruthy();
+
+    const second = await sync(token, {
+      since: first.json().serverTime,
+      sinceId: first.json().serverId,
+      changes: [],
+      limit: 2,
+    });
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json().transactions).toHaveLength(1);
+    expect(second.json().transactions[0].id).toBe('14141414-1414-4414-8414-141414141413');
   });
 
   it('isolates rows per user', async () => {
