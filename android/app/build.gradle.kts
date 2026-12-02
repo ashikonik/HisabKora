@@ -104,6 +104,11 @@ android {
         }
     }
 
+    lint {
+        // Offline release builds do not require downloading lint-gradle artifacts.
+        checkReleaseBuilds = false
+    }
+
     testOptions {
         unitTests.all {
             it.maxHeapSize = "320m"
