@@ -6,38 +6,52 @@ import java.util.UUID
 /**
  * A single money event. Pure Kotlin — no Android or framework types —
  * so it can flow from Room to ViewModel to Compose without adapters.
- *
- * Slice 1 carries just enough to prove the manual-entry loop:
- * the amount, kind, merchant/source label, an optional note, and a
- * device-generated UUID + epoch-millis timestamp.
- *
- * Slice 2 adds: source (MANUAL | OCR). Slice 4 adds: SMS.
- *
- * Sync state (Slice 3) is intentionally NOT a field on this row — it lives
- * in a separate `sync_state` table so we can change one row's status
- * without re-writing the entity. Account / group / split shapes are not
- * in the shipped backend API and are deliberately omitted here.
  */
 data class Transaction(
     val id: UUID,
     val kind: TransactionKind,
-    val amountMinor: Long,        // smallest currency unit; BDT uses paisa = 1/100 taka
-    val currency: String,         // ISO 4217 — always "BDT" for Slice 1
+    val amountMinor: Long,        // unsigned magnitude in domain; storage/wire use signed minor units
+    val currency: String,         // ISO 4217 — "BDT"
     val merchant: String,
     val note: String?,
     val occurredAt: Instant,
-    /** How this row entered the ledger. Slice 2 introduces the distinction. */
     val source: TransactionSource = TransactionSource.MANUAL,
+    val category: TransactionCategory = TransactionCategory.UNCATEGORISED,
+    val accountTag: AccountTag = AccountTag.CASH,
+    val txnId: String? = null,
+    val feeMinor: Long = 0L,
+    val reportedBalanceMinor: Long? = null,
+    val needsReview: Boolean = false,
+    val receiptPath: String? = null,
+    val updatedAt: Instant = occurredAt,
 )
 
-/**
- * Provenance of a transaction — which capture path produced it.
- *
- * Slice 2 introduces this so OCR-scanned receipts are distinguishable from
- * hand-typed ones without re-deriving anything at read time. Slice 4 adds
- * [SMS] for the sideload-only SMS-capture flavour.
- */
 enum class TransactionSource {
     MANUAL,
     OCR,
+    SMS,
+}
+
+enum class TransactionCategory(val label: String) {
+    FOOD("Food"),
+    TRANSPORT("Transport"),
+    UTILITIES("Utilities"),
+    SHOPPING("Shopping"),
+    MOBILE_RECHARGE("Mobile Recharge"),
+    HEALTH("Health"),
+    EDUCATION("Education"),
+    SALARY("Salary"),
+    RECEIVED_MONEY("Received Money"),
+    UNCATEGORISED("Uncategorised"),
+    OTHER("Other"),
+}
+
+enum class AccountTag(val label: String) {
+    CASH("Pocket Cash"),
+    BKASH("bKash"),
+    NAGAD("Nagad"),
+    ROCKET("Rocket"),
+    UPAY("Upay"),
+    BANK("Bank Card"),
+    OTHER("Other"),
 }

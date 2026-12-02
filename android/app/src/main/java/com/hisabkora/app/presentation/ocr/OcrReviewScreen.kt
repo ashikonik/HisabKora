@@ -1,17 +1,21 @@
 package com.hisabkora.app.presentation.ocr
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,26 +30,31 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.domain.model.Transaction
+import com.hisabkora.app.domain.model.TransactionCategory
+import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.ocr.Confidence
+import com.hisabkora.app.presentation.components.AccountSelectorSection
+import com.hisabkora.app.presentation.components.AmountTextField
+import com.hisabkora.app.presentation.components.CategorySelectorSection
+import com.hisabkora.app.presentation.components.DatePickerRow
+import com.hisabkora.app.presentation.components.KindSelectorRow
+import com.hisabkora.app.presentation.components.RememberCategoryRow
+import com.hisabkora.app.presentation.util.Money
 
-/**
- * Review screen for a scanned receipt.
- *
- * Shaped like the manual Entry screen on purpose — the user is confirming the
- * same fields either way — with one addition: each field can carry a badge
- * telling them how much the OCR actually trusted its own guess.
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OcrReviewScreen(
     rawText: String,
+    stagedReceiptPath: String? = null,
     onSaved: () -> Unit,
     onRetake: () -> Unit,
     onEnterManually: (OcrUiState) -> Unit,
@@ -55,27 +64,22 @@ fun OcrReviewScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val event by viewModel.events.collectAsStateWithLifecycle()
 
-    // One-shot: parse the captured text exactly once when the screen is
-    // created, so a recomposition triggered by state changes never re-seeds
-    // the form and overwrites user edits.
-    LaunchedEffect(rawText) {
+    LaunchedEffect(rawText, stagedReceiptPath) {
         if (rawText.isNotBlank()) {
-            viewModel.parseAndPrefill(rawText)
+            viewModel.parseAndPrefill(rawText, stagedReceiptPath)
         }
     }
 
-    // One-shot navigation, guarded so the navigation itself cannot re-fire it.
     var handled by remember { mutableStateOf(false) }
     LaunchedEffect(event) {
         if (handled) return@LaunchedEffect
-        when (event) {
+        when (val currentEvent = event) {
             is OcrEvent.Saved -> { handled = true; viewModel.consumeEvent(); onSaved() }
             is OcrEvent.Retake -> { handled = true; viewModel.consumeEvent(); onRetake() }
             is OcrEvent.EnterManually -> {
                 handled = true
-                val seed = (event as OcrEvent.EnterManually).seed
                 viewModel.consumeEvent()
-                onEnterManually(seed)
+                onEnterManually(currentEvent.seed)
             }
             null -> Unit
         }
@@ -83,11 +87,21 @@ fun OcrReviewScreen(
 
     OcrReviewContent(
         state = state,
-        onKindChange = viewModel::onKindChange,
+        onKindChange = { kind ->
+            viewModel.onKindChange(
+                if (kind == TransactionKind.INCOME) OcrUiState.Kind.INCOME else OcrUiState.Kind.EXPENSE,
+            )
+        },
         onAmountChange = viewModel::onAmountChange,
         onMerchantChange = viewModel::onMerchantChange,
+        onDateChange = viewModel::onDateChange,
+        onCategoryChange = viewModel::onCategoryChange,
+        onAccountChange = viewModel::onAccountChange,
+        onRememberCategoryChange = viewModel::onRememberCategoryChange,
         onNoteChange = viewModel::onNoteChange,
         onToggleRawText = viewModel::toggleRawText,
+        onMergeWithSms = viewModel::mergeWithMatchedSms,
+        onDismissMatch = viewModel::dismissCandidateMatch,
         onSave = viewModel::onSave,
         onRetake = viewModel::onRetake,
         onEnterManually = viewModel::onEnterManually,
@@ -99,11 +113,17 @@ fun OcrReviewScreen(
 @Composable
 fun OcrReviewContent(
     state: OcrUiState,
-    onKindChange: (OcrUiState.Kind) -> Unit,
+    onKindChange: (TransactionKind) -> Unit,
     onAmountChange: (String) -> Unit,
     onMerchantChange: (String) -> Unit,
+    onDateChange: (Long) -> Unit,
+    onCategoryChange: (TransactionCategory) -> Unit,
+    onAccountChange: (AccountTag) -> Unit,
+    onRememberCategoryChange: (Boolean) -> Unit,
     onNoteChange: (String) -> Unit,
     onToggleRawText: () -> Unit,
+    onMergeWithSms: () -> Unit,
+    onDismissMatch: () -> Unit,
     onSave: () -> Unit,
     onRetake: () -> Unit,
     onEnterManually: () -> Unit,
@@ -117,28 +137,40 @@ fun OcrReviewContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             ScanSummaryBanner(state = state, onRetake = onRetake, onEnterManually = onEnterManually)
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = state.kind == OcrUiState.Kind.EXPENSE,
-                    onClick = { onKindChange(OcrUiState.Kind.EXPENSE) },
-                    label = { Text(stringResource(R.string.entry_kind_expense)) },
-                )
-                FilterChip(
-                    selected = state.kind == OcrUiState.Kind.INCOME,
-                    onClick = { onKindChange(OcrUiState.Kind.INCOME) },
-                    label = { Text(stringResource(R.string.entry_kind_income)) },
+            state.candidateSmsMatch?.let { match ->
+                SmsDuplicateMatchBanner(
+                    match = match,
+                    onMerge = onMergeWithSms,
+                    onDismiss = onDismissMatch,
                 )
             }
 
-            OutlinedTextField(
+            state.stagedReceiptPath?.let { path ->
+                val thumb = remember(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
+                if (thumb != null) {
+                    Image(
+                        bitmap = thumb.asImageBitmap(),
+                        contentDescription = stringResource(R.string.ocr_scan_preview_desc),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxWidth().height(140.dp),
+                    )
+                }
+            }
+
+            KindSelectorRow(
+                selected = state.toTransactionKind(),
+                onSelect = onKindChange,
+            )
+
+            AmountTextField(
                 value = state.amountText,
                 onValueChange = onAmountChange,
-                label = { Text(stringResource(R.string.entry_label_amount)) },
                 isError = OcrUiState.Errors.isActive(state.errors, OcrUiState.Errors.AMOUNT_REQUIRED) ||
                     OcrUiState.Errors.isActive(state.errors, OcrUiState.Errors.AMOUNT_INVALID),
                 supportingText = {
@@ -151,9 +183,6 @@ fun OcrReviewContent(
                         else -> ConfidenceBadge(state.displayedConfidence(OcrUiState.Field.AMOUNT))
                     }
                 },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
             )
 
             OutlinedTextField(
@@ -172,6 +201,26 @@ fun OcrReviewContent(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            DatePickerRow(
+                occurredAtMillis = state.occurredAtMillis,
+                onDateSelected = onDateChange,
+                supportingContent = {
+                    ConfidenceBadge(state.displayedConfidence(OcrUiState.Field.DATE))
+                },
+            )
+
+            CategorySelectorSection(selected = state.category, onSelect = onCategoryChange)
+
+            if (state.category != TransactionCategory.UNCATEGORISED) {
+                RememberCategoryRow(
+                    checked = state.rememberCategory,
+                    merchant = state.merchant,
+                    onCheckedChange = onRememberCategoryChange,
+                )
+            }
+
+            AccountSelectorSection(selected = state.accountTag, onSelect = onAccountChange)
 
             OutlinedTextField(
                 value = state.note,
@@ -230,13 +279,41 @@ fun OcrReviewContent(
     }
 }
 
-/**
- * Tells the user in plain language what the scan managed to read.
- *
- * The fallback (Retake / Enter manually) appears only when nothing at all was
- * recognised — a partial read still shows the form with per-field badges, since
- * two good extractions are worth more than a "try again" prompt.
- */
+@Composable
+private fun SmsDuplicateMatchBanner(
+    match: Transaction,
+    onMerge: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(
+                    R.string.ocr_sms_match_banner,
+                    match.accountTag.label,
+                    Money.format(match.amountMinor),
+                    match.merchant,
+                ),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onMerge) {
+                    Text(stringResource(R.string.action_merge_with_sms))
+                }
+                OutlinedButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.action_keep_separate))
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ScanSummaryBanner(
     state: OcrUiState,
@@ -295,10 +372,6 @@ private fun ScanSummaryBanner(
     }
 }
 
-/**
- * Per-field warning. Renders nothing for HIGH confidence so a clean scan stays
- * visually quiet, and escalates the wording as trust drops.
- */
 @Composable
 private fun ConfidenceBadge(confidence: Confidence) {
     when (confidence) {

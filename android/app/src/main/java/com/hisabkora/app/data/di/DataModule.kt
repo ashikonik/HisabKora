@@ -3,6 +3,8 @@ package com.hisabkora.app.data.di
 import android.content.Context
 import androidx.room.Room
 import com.hisabkora.app.data.db.HisabKoraDatabase
+import com.hisabkora.app.data.db.MerchantCategoryRuleDao
+import com.hisabkora.app.data.db.PendingSmsReviewDao
 import com.hisabkora.app.data.db.SyncStateDao
 import com.hisabkora.app.data.db.TransactionDao
 import dagger.Module
@@ -43,6 +45,14 @@ object DatabaseModule {
 
     @Provides
     fun provideSyncStateDao(db: HisabKoraDatabase): SyncStateDao = db.syncStateDao()
+
+    @Provides
+    fun provideMerchantCategoryRuleDao(db: HisabKoraDatabase): MerchantCategoryRuleDao =
+        db.merchantCategoryRuleDao()
+
+    @Provides
+    fun providePendingSmsReviewDao(db: HisabKoraDatabase): PendingSmsReviewDao =
+        db.pendingSmsReviewDao()
 }
 
 /**

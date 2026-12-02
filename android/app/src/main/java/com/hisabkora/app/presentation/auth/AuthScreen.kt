@@ -6,11 +6,20 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -27,26 +36,28 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
-import com.hisabkora.app.presentation.theme.HisabKoraTheme
+import com.hisabkora.app.domain.repo.AuthState
+import com.hisabkora.app.domain.sync.SyncState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
     onSignedIn: () -> Unit,
     onCancel: () -> Unit,
+    onSyncNow: () -> Unit = {},
+    onOpenCategoryRules: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AuthViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val authState by viewModel.authState.collectAsStateWithLifecycle()
+    val syncState by viewModel.syncState.collectAsStateWithLifecycle()
     val event by viewModel.events.collectAsStateWithLifecycle()
 
-    // One-shot: navigate back exactly once per SignedIn event. Guarded so a
-    // recomposition triggered by the navigation itself doesn't re-fire.
     var handled by remember { mutableStateOf(false) }
     LaunchedEffect(event) {
         if (event is AuthEvent.SignedIn && !handled) {
@@ -56,16 +67,114 @@ fun AuthScreen(
         }
     }
 
-    AuthContent(
-        state = state,
-        onEmailChange = viewModel::onEmailChange,
-        onPasswordChange = viewModel::onPasswordChange,
-        onDisplayNameChange = viewModel::onDisplayNameChange,
-        onToggleMode = viewModel::toggleMode,
-        onSubmit = viewModel::submit,
-        onCancel = onCancel,
+    when (val currentAuth = authState) {
+        is AuthState.SignedIn -> SignedInAccountScreen(
+            email = currentAuth.email,
+            syncState = syncState,
+            onSyncNow = onSyncNow,
+            onOpenCategoryRules = onOpenCategoryRules,
+            onSignOut = viewModel::signOut,
+            onBack = onCancel,
+            modifier = modifier,
+        )
+
+        AuthState.SignedOut -> AuthContent(
+            state = state,
+            onEmailChange = viewModel::onEmailChange,
+            onPasswordChange = viewModel::onPasswordChange,
+            onDisplayNameChange = viewModel::onDisplayNameChange,
+            onToggleMode = viewModel::toggleMode,
+            onSubmit = viewModel::submit,
+            onCancel = onCancel,
+            onOpenCategoryRules = onOpenCategoryRules,
+            modifier = modifier,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SignedInAccountScreen(
+    email: String,
+    syncState: SyncState,
+    onSyncNow: () -> Unit,
+    onOpenCategoryRules: () -> Unit,
+    onSignOut: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
         modifier = modifier,
-    )
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.account_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.account_signed_in_as),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = email,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = "Pending: ${syncState.pending} · Failed: ${syncState.failed}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+
+            Button(
+                onClick = onSyncNow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.account_sync_now))
+            }
+
+            OutlinedButton(
+                onClick = onOpenCategoryRules,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.category_rules_title))
+            }
+
+            OutlinedButton(
+                onClick = onSignOut,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.auth_action_sign_out))
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -78,6 +187,7 @@ fun AuthContent(
     onToggleMode: () -> Unit,
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
+    onOpenCategoryRules: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val errorMask = state.errors
@@ -102,6 +212,7 @@ fun AuthContent(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -123,11 +234,10 @@ fun AuthContent(
                 isError = AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_REQUIRED) ||
                     AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_INVALID),
                 supportingText = {
-                    val m = errorMask
                     when {
-                        AuthUiState.Errors.isActive(m, AuthUiState.Errors.EMAIL_REQUIRED) ->
+                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_REQUIRED) ->
                             Text(stringResource(R.string.auth_error_email_required))
-                        AuthUiState.Errors.isActive(m, AuthUiState.Errors.EMAIL_INVALID) ->
+                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_INVALID) ->
                             Text(stringResource(R.string.auth_error_email_invalid))
                         else -> {}
                     }
@@ -147,11 +257,10 @@ fun AuthContent(
                 isError = AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_REQUIRED) ||
                     AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_TOO_SHORT),
                 supportingText = {
-                    val m = errorMask
                     when {
-                        AuthUiState.Errors.isActive(m, AuthUiState.Errors.PASSWORD_REQUIRED) ->
+                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_REQUIRED) ->
                             Text(stringResource(R.string.auth_error_password_required))
-                        AuthUiState.Errors.isActive(m, AuthUiState.Errors.PASSWORD_TOO_SHORT) ->
+                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_TOO_SHORT) ->
                             Text(stringResource(R.string.auth_password_min))
                         else -> {}
                     }
@@ -184,10 +293,7 @@ fun AuthContent(
                 )
             }
 
-            // The server's own wording for the failure — "Wrong email or
-            // password" says far more than "Something went wrong".
-            val message = state.errorMessage
-            if (message != null) {
+            state.errorMessage?.let { message ->
                 Text(
                     text = message,
                     color = MaterialTheme.colorScheme.error,
@@ -212,46 +318,13 @@ fun AuthContent(
                     Text(stringResource(R.string.entry_action_cancel))
                 }
             }
+
+            OutlinedButton(
+                onClick = onOpenCategoryRules,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.category_rules_title))
+            }
         }
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun AuthSignInPreview() {
-    HisabKoraTheme {
-        AuthContent(
-            state = AuthUiState(),
-            onEmailChange = {},
-            onPasswordChange = {},
-            onDisplayNameChange = {},
-            onToggleMode = {},
-            onSubmit = {},
-            onCancel = {},
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun AuthRegisterErrorPreview() {
-    HisabKoraTheme {
-        AuthContent(
-            state = AuthUiState(
-                mode = AuthUiState.Mode.REGISTER,
-                email = "not-an-email",
-                password = "short",
-                errors = AuthUiState.Errors.of(
-                    AuthUiState.Errors.EMAIL_INVALID,
-                    AuthUiState.Errors.PASSWORD_TOO_SHORT,
-                ),
-            ),
-            onEmailChange = {},
-            onPasswordChange = {},
-            onDisplayNameChange = {},
-            onToggleMode = {},
-            onSubmit = {},
-            onCancel = {},
-        )
     }
 }

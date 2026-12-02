@@ -1,26 +1,30 @@
 package com.hisabkora.app.presentation.entry
 
-/**
- * State for the manual-entry screen. The screen is a single form, so
- * there is no separate "result" type — the entry result is delivered
- * back to the dashboard as a [com.hisabkora.app.domain.model.Transaction]
- * that the ViewModel for the list observes via Room's invalidation tracker.
- */
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.domain.model.TransactionCategory
+import com.hisabkora.app.domain.model.TransactionKind
+
 data class EntryUiState(
+    val editTransactionId: String? = null,
     val kind: Kind = Kind.EXPENSE,
     val amountText: String = "",
     val merchant: String = "",
     val note: String = "",
+    val category: TransactionCategory = TransactionCategory.UNCATEGORISED,
+    val categoryExplicitlyChosen: Boolean = false,
+    val accountTag: AccountTag = AccountTag.CASH,
+    val occurredAtMillis: Long? = null,
+    val rememberCategory: Boolean = false,
     val isSaving: Boolean = false,
-    /** Bitmask of active [Errors]; use [Errors.of] and [Errors.isActive]. */
     val errors: Int = Errors.NONE.bit,
 ) {
+    val isEditMode: Boolean get() = editTransactionId != null
+
+    fun toTransactionKind(): TransactionKind =
+        if (kind == Kind.INCOME) TransactionKind.INCOME else TransactionKind.EXPENSE
+
     enum class Kind { INCOME, EXPENSE }
 
-    /**
-     * Field-level errors. Bit flags so multiple can be active at once
-     * and the UI can highlight each field independently.
-     */
     enum class Errors(val bit: Int) {
         NONE(0),
         AMOUNT_REQUIRED(1 shl 0),

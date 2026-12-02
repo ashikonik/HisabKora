@@ -2,6 +2,11 @@ package com.hisabkora.app.presentation.ocr
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hisabkora.app.domain.category.CategoryResolver
+import com.hisabkora.app.domain.category.CategoryRuleRepository
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.domain.model.Transaction
+import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.ocr.ReceiptParser
 import com.hisabkora.app.domain.repo.TransactionRepository
@@ -10,26 +15,26 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.util.UUID
 import javax.inject.Inject
+import kotlin.math.abs
 
-/**
- * Drives the OCR review screen: a manual-entry form pre-filled from a parsed
- * receipt, plus the honest-uncertainty affordances around it.
- *
- * Deliberately never auto-saves. Even a perfect parse waits for the user to
- * press Save — a silently-written wrong amount costs real money, and the cost
- * of one extra tap is trivial by comparison.
- */
 @HiltViewModel
 class OcrReviewViewModel @Inject constructor(
     private val repo: TransactionRepository,
     private val parser: ReceiptParser,
     private val clock: Clock,
     private val syncScheduler: SyncScheduler,
+    private val categoryRules: CategoryRuleRepository? = null,
+    private val captureFileStore: CaptureFileStoreBase? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OcrUiState())
@@ -38,78 +43,133 @@ class OcrReviewViewModel @Inject constructor(
     private val _events = MutableStateFlow<OcrEvent?>(null)
     val events: StateFlow<OcrEvent?> = _events.asStateFlow()
 
-    /**
-     * Parses the OCR text and seeds the form from the result.
-     *
-     * Called once by the screen when it first composes. The parse is performed
-     * in-memory (no dispatcher hop needed — [ReceiptParser] is a pure function
-     * over a String) and the seeded state is applied via [update] so a
-     * recomposition that re-fires this after the user has edited something
-     * does not clobber their input.
-     */
-    fun parseAndPrefill(rawText: String) {
+    fun parseAndPrefill(rawText: String, stagedReceiptPath: String? = null) {
         if (rawText.isBlank()) return
         val parsed = parser.parse(rawText, clock.instant())
-        prefillFrom(parsed)
+        prefillFrom(parsed, stagedReceiptPath)
     }
 
-    /**
-     * Seeds the form from an already-parsed receipt.
-     *
-     * Only fields the parser actually recognised are pre-filled — an unreadable
-     * field is left empty rather than filled with a placeholder, so the user
-     * cannot accidentally save the placeholder. If the form already holds
-     * content (a recomposition racing ahead of us, or a genuine second call
-     * after edits) the existing user input is preserved and only the raw text
-     * and confidence are refreshed.
-     */
-    fun prefillFrom(parsed: com.hisabkora.app.domain.ocr.ParsedReceipt) {
+    fun prefillFrom(
+        parsed: com.hisabkora.app.domain.ocr.ParsedReceipt,
+        stagedReceiptPath: String? = null,
+    ) {
         _state.update { current ->
             if (current.merchant.isNotEmpty() || current.amountText.isNotEmpty()) {
-                // Already seeded or edited — don't clobber user input.
-                return@update current
+                return@update current.copy(
+                    stagedReceiptPath = stagedReceiptPath ?: current.stagedReceiptPath,
+                )
             }
+            val merchant = parsed.merchant.orEmpty()
+            val inferredCategory = CategoryResolver.infer(merchant, parsed.kind)
             current.copy(
                 kind = when (parsed.kind) {
                     com.hisabkora.app.domain.model.TransactionKind.INCOME -> OcrUiState.Kind.INCOME
                     else -> OcrUiState.Kind.EXPENSE
                 },
                 amountText = parsed.amountMinor?.let { minorToText(it) }.orEmpty(),
-                merchant = parsed.merchant.orEmpty(),
+                merchant = merchant,
                 occurredAtMillis = parsed.occurredAt?.toEpochMilli(),
+                category = inferredCategory,
+                stagedReceiptPath = stagedReceiptPath,
                 confidence = parsed.confidence,
                 rawText = parsed.rawText,
                 errors = OcrUiState.Errors.none(),
             )
         }
+        refreshDuplicateCandidate()
     }
 
     fun onKindChange(kind: OcrUiState.Kind) =
         _state.update { it.copy(kind = kind, errors = OcrUiState.Errors.none()) }
 
-    fun onAmountChange(text: String) = markEdited(OcrUiState.Field.AMOUNT) {
-        it.copy(amountText = text, errors = OcrUiState.Errors.none())
+    fun onAmountChange(text: String) {
+        markEdited(OcrUiState.Field.AMOUNT) {
+            it.copy(amountText = text, errors = OcrUiState.Errors.none())
+        }
+        refreshDuplicateCandidate()
     }
 
-    fun onMerchantChange(text: String) = markEdited(OcrUiState.Field.MERCHANT) {
-        it.copy(merchant = text, errors = OcrUiState.Errors.none())
+    fun onMerchantChange(text: String) = markEdited(OcrUiState.Field.MERCHANT) { current ->
+        val nextCategory = if (current.categoryExplicitlyChosen) {
+            current.category
+        } else {
+            CategoryResolver.infer(text, current.toTransactionKind(), current.note)
+        }
+        current.copy(merchant = text, category = nextCategory, errors = OcrUiState.Errors.none())
     }
 
     fun onNoteChange(text: String) =
         _state.update { it.copy(note = text) }
 
-    fun onDateChange(millis: Long) = markEdited(OcrUiState.Field.DATE) {
-        it.copy(occurredAtMillis = millis, errors = OcrUiState.Errors.none())
+    fun onDateChange(millis: Long) {
+        markEdited(OcrUiState.Field.DATE) {
+            it.copy(occurredAtMillis = millis, errors = OcrUiState.Errors.none())
+        }
+        refreshDuplicateCandidate()
     }
+
+    fun onCategoryChange(category: TransactionCategory) =
+        _state.update { it.copy(category = category, categoryExplicitlyChosen = true) }
+
+    fun onAccountChange(accountTag: AccountTag) =
+        _state.update { it.copy(accountTag = accountTag) }
+
+    fun onRememberCategoryChange(remember: Boolean) =
+        _state.update { it.copy(rememberCategory = remember) }
 
     fun toggleRawText() = _state.update { it.copy(showRawText = !it.showRawText) }
 
+    fun dismissCandidateMatch() = _state.update { it.copy(candidateSmsMatch = null) }
+
     fun onRetake() {
+        captureFileStore?.discardStaged(_state.value.stagedReceiptPath)
         _events.value = OcrEvent.Retake
     }
 
     fun onEnterManually() {
+        captureFileStore?.discardStaged(_state.value.stagedReceiptPath)
         _events.value = OcrEvent.EnterManually(seed = _state.value)
+    }
+
+    fun mergeWithMatchedSms() {
+        val s = _state.value
+        val match = s.candidateSmsMatch ?: return
+        if (s.isSaving) return
+        _state.update { it.copy(isSaving = true) }
+
+        viewModelScope.launch {
+            val savedPath = captureFileStore?.commitStaged(s.stagedReceiptPath, match.id.toString())
+            val notePart = buildString {
+                if (s.merchant.isNotBlank()) append("Receipt: ${s.merchant.trim()}")
+                if (s.note.isNotBlank()) {
+                    if (isNotEmpty()) append(" · ")
+                    append(s.note.trim())
+                }
+            }.takeIf { it.isNotBlank() }
+
+            val categoryOverride = s.category.takeIf { it != TransactionCategory.UNCATEGORISED }
+            val result = repo.attachReceiptAndMerge(
+                targetSmsTransactionId = match.id,
+                receiptPath = savedPath,
+                merchantOverride = s.merchant.trim().takeIf { it.isNotEmpty() },
+                categoryOverride = categoryOverride,
+                noteAddition = notePart,
+                updatedAt = clock.instant(),
+            )
+            if (result.isSuccess && s.rememberCategory && categoryOverride != null && s.merchant.isNotBlank()) {
+                categoryRules?.saveRule(s.merchant.trim(), categoryOverride)
+            }
+            _state.update { current ->
+                result.fold(
+                    onSuccess = { current.copy(isSaving = false, errors = OcrUiState.Errors.none()) },
+                    onFailure = { current.copy(isSaving = false, errors = OcrUiState.Errors.of(OcrUiState.Errors.SAVE_FAILED)) },
+                )
+            }
+            result.onSuccess {
+                syncScheduler.enqueueNow()
+                _events.value = OcrEvent.Saved
+            }
+        }
     }
 
     fun onSave() {
@@ -136,15 +196,33 @@ class OcrReviewViewModel @Inject constructor(
         _state.update { it.copy(isSaving = true) }
 
         viewModelScope.launch {
+            val savedPath = captureFileStore?.commitStaged(
+                s.stagedReceiptPath,
+                UUID.randomUUID().toString(),
+            )
+            val chosenCategory = if (s.categoryExplicitlyChosen || s.category != TransactionCategory.UNCATEGORISED) {
+                s.category
+            } else {
+                categoryRules?.findCategory(merchant)
+                    ?: CategoryResolver.infer(merchant, s.toTransactionKind(), s.note)
+            }
+
             val result = repo.add(
                 kind = s.toTransactionKind(),
                 amount = amount,
                 merchant = merchant,
                 note = s.note.takeIf { it.isNotBlank() },
-                occurredAt = s.occurredAtMillis?.let { java.time.Instant.ofEpochMilli(it) }
-                    ?: clock.instant(),
+                occurredAt = s.occurredAtMillis?.let(Instant::ofEpochMilli) ?: clock.instant(),
                 source = TransactionSource.OCR,
+                category = chosenCategory,
+                accountTag = s.accountTag,
+                receiptPath = savedPath,
             )
+
+            if (result.isSuccess && s.rememberCategory && chosenCategory != TransactionCategory.UNCATEGORISED) {
+                categoryRules?.saveRule(merchant, chosenCategory)
+            }
+
             _state.update { current ->
                 result.fold(
                     onSuccess = { current.copy(isSaving = false, errors = OcrUiState.Errors.none()) },
@@ -152,8 +230,6 @@ class OcrReviewViewModel @Inject constructor(
                 )
             }
             result.onSuccess {
-                // Same contract as the manual-entry screen: the row is
-                // local and PENDING, so ask the worker to push it.
                 syncScheduler.enqueueNow()
                 _events.value = OcrEvent.Saved
             }
@@ -162,12 +238,25 @@ class OcrReviewViewModel @Inject constructor(
 
     fun consumeEvent() { _events.value = null }
 
-    /**
-     * Applies an edit and records that the user touched this field.
-     *
-     * Once a user has corrected a field we stop showing its "check this" badge —
-     * nagging about something they just fixed is noise.
-     */
+    private fun refreshDuplicateCandidate() {
+        val s = _state.value
+        val amountMinor = runCatching {
+            BigDecimal(s.amountText.trim()).movePointRight(2).longValueExact()
+        }.getOrNull() ?: return
+        val occurredAt = s.occurredAtMillis?.let(Instant::ofEpochMilli) ?: clock.instant()
+
+        viewModelScope.launch {
+            val all = repo.observeAll().first()
+            val candidate = all.firstOrNull { tx ->
+                tx.source == TransactionSource.SMS &&
+                    tx.kind == s.toTransactionKind() &&
+                    abs(tx.amountMinor - amountMinor) <= (amountMinor * 0.05).toLong().coerceAtLeast(100L) &&
+                    abs(Duration.between(tx.occurredAt, occurredAt).toHours()) <= 48L
+            }
+            _state.update { it.copy(candidateSmsMatch = candidate) }
+        }
+    }
+
     private fun markEdited(
         field: OcrUiState.Field,
         transform: (OcrUiState) -> OcrUiState,
@@ -178,13 +267,12 @@ class OcrReviewViewModel @Inject constructor(
     }
 
     private fun minorToText(minor: Long): String =
-        java.math.BigDecimal(minor)
+        BigDecimal(minor)
             .movePointLeft(2)
-            .setScale(2, java.math.RoundingMode.HALF_UP)
+            .setScale(2, RoundingMode.HALF_UP)
             .toPlainString()
 }
 
-/** One-shot signals from the review screen. */
 sealed interface OcrEvent {
     data object Saved : OcrEvent
     data object Retake : OcrEvent

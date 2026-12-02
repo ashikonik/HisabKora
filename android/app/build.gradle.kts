@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -26,10 +27,10 @@ val apiBaseUrlRaw: String = localProps.getProperty("hisabkora.apiBaseUrl")
 // in /" crash only in the field.
 val apiBaseUrl: String = apiBaseUrlRaw.removeSuffix("/").plus("/")
 val googleDriveClientId: String = localProps.getProperty("hisabkora.googleDriveClientId") ?: ""
-val releaseStoreFile: java.io.File? = localProps.getProperty("hisabkora.storeFile")
+val releaseStoreFile: File? = localProps.getProperty("hisabkora.storeFile")
     ?.takeIf { it.isNotBlank() }
     ?.let { path ->
-        val candidate = java.io.File(path)
+        val candidate = File(path)
         if (candidate.isAbsolute) candidate else rootProject.file(path)
     }
     ?.takeIf { it.exists() }
@@ -100,6 +101,13 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+
+    testOptions {
+        unitTests.all {
+            it.maxHeapSize = "512m"
+            it.forkEvery = 0
         }
     }
 }

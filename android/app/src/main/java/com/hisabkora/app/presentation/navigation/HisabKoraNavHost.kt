@@ -1,42 +1,63 @@
 package com.hisabkora.app.presentation.navigation
 
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import com.hisabkora.app.domain.ocr.ParsedReceipt
+import com.hisabkora.app.R
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.presentation.accounts.AccountsScreen
 import com.hisabkora.app.presentation.auth.AuthScreen
+import com.hisabkora.app.presentation.category.CategoryRulesScreen
 import com.hisabkora.app.presentation.dashboard.DashboardScreen
+import com.hisabkora.app.presentation.detail.TransactionDetailScreen
 import com.hisabkora.app.presentation.entry.EntryScreen
 import com.hisabkora.app.presentation.ocr.OcrReviewScreen
 import com.hisabkora.app.presentation.ocr.OcrScanScreen
 import java.net.URLDecoder
 import java.net.URLEncoder
 
-/**
- * Navigation graph.
- *
- * Slice 1 had two destinations; Slice 2 adds the receipt-OCR pair. The scan →
- * review pair is a strict sequence: leaving review for a retake re-enters scan,
- * and either path ultimately returns to the dashboard.
- */
 object Routes {
     const val DASHBOARD = "dashboard"
+    const val ACCOUNTS = "accounts"
     const val ENTRY = "entry"
+    const val ENTRY_EDIT = "entry/edit/{id}"
+    const val DETAIL = "transaction/{id}"
+    const val CATEGORY_RULES = "category-rules"
     const val OCR_SCAN = "ocr/scan"
     const val AUTH = "auth"
-
-    /** Review takes the raw OCR text; parsing happens inside the review VM. */
-    const val OCR_REVIEW = "ocr/review?raw={raw}"
-    fun ocrReview(rawText: String): String =
-        "ocr/review?raw=" + URLEncoder.encode(rawText, "UTF-8")
-
-    /** Manual entry can be seeded with whatever the scan managed to read. */
+    const val OCR_REVIEW = "ocr/review?raw={raw}&staged={staged}"
     const val ENTRY_SEEDED = "entry?amount={amount}&merchant={merchant}&date={date}"
+
+    fun detail(id: String): String = "transaction/$id"
+
+    fun entryEdit(id: String): String = "entry/edit/$id"
+
+    fun ocrReview(rawText: String, stagedPath: String?): String {
+        val r = URLEncoder.encode(rawText, "UTF-8")
+        val s = URLEncoder.encode(stagedPath.orEmpty(), "UTF-8")
+        return "ocr/review?raw=$r&staged=$s"
+    }
+
     fun entrySeeded(amount: String, merchant: String, dateMillis: Long?): String {
         val a = URLEncoder.encode(amount, "UTF-8")
         val m = URLEncoder.encode(merchant, "UTF-8")
@@ -51,89 +72,177 @@ fun HisabKoraNavHost(
     navController: NavHostController = rememberNavController(),
     onSyncTap: () -> Unit = {},
 ) {
-    NavHost(
-        navController = navController,
-        startDestination = Routes.DASHBOARD,
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    var selectedAccountFilter by remember { mutableStateOf<AccountTag?>(null) }
+
+    val showBottomBar = currentRoute == Routes.DASHBOARD || currentRoute == Routes.ACCOUNTS
+
+    Scaffold(
         modifier = modifier,
-    ) {
-        composable(Routes.DASHBOARD) {
-            DashboardScreen(
-                onAddClick = { navController.navigate(Routes.ENTRY) },
-                onScanClick = { navController.navigate(Routes.OCR_SCAN) },
-                onAccountClick = { navController.navigate(Routes.AUTH) },
-                onSyncTap = onSyncTap,
-            )
-        }
+        bottomBar = {
+            if (showBottomBar) {
+                NavigationBar {
+                    NavigationBarItem(
+                        selected = currentRoute == Routes.DASHBOARD,
+                        onClick = {
+                            navController.navigate(Routes.DASHBOARD) {
+                                popUpTo(Routes.DASHBOARD) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_home)) },
+                    )
+                    NavigationBarItem(
+                        selected = currentRoute == Routes.ACCOUNTS,
+                        onClick = {
+                            navController.navigate(Routes.ACCOUNTS) {
+                                popUpTo(Routes.DASHBOARD)
+                                launchSingleTop = true
+                            }
+                        },
+                        icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null) },
+                        label = { Text(stringResource(R.string.nav_accounts)) },
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = Routes.DASHBOARD,
+            modifier = Modifier.padding(innerPadding),
+        ) {
+            composable(Routes.DASHBOARD) {
+                DashboardScreen(
+                    onAddClick = { navController.navigate(Routes.ENTRY) },
+                    onScanClick = { navController.navigate(Routes.OCR_SCAN) },
+                    onAccountClick = { navController.navigate(Routes.AUTH) },
+                    onSyncTap = onSyncTap,
+                    onTransactionClick = { id -> navController.navigate(Routes.detail(id)) },
+                    initialAccountFilter = selectedAccountFilter,
+                )
+            }
 
-        composable(Routes.AUTH) {
-            AuthScreen(
-                onSignedIn = { navController.popBackStack(Routes.DASHBOARD, inclusive = false) },
-                onCancel = { navController.popBackStack() },
-            )
-        }
+            composable(Routes.ACCOUNTS) {
+                AccountsScreen(
+                    onAccountSelect = { tag ->
+                        selectedAccountFilter = tag
+                        navController.navigate(Routes.DASHBOARD) {
+                            popUpTo(Routes.DASHBOARD) { inclusive = true }
+                            launchSingleTop = true
+                        }
+                    },
+                )
+            }
 
-        composable(Routes.ENTRY) {
-            EntryScreen(
-                onSaved = { navController.popBackStack() },
-                onCancel = { navController.popBackStack() },
-            )
-        }
+            composable(Routes.AUTH) {
+                AuthScreen(
+                    onSignedIn = { navController.popBackStack(Routes.DASHBOARD, inclusive = false) },
+                    onCancel = { navController.popBackStack() },
+                    onSyncNow = onSyncTap,
+                    onOpenCategoryRules = { navController.navigate(Routes.CATEGORY_RULES) },
+                )
+            }
 
-        composable(Routes.OCR_SCAN) {
-            OcrScanScreen(
-                onRecognised = { rawText ->
-                    navController.navigate(Routes.ocrReview(rawText))
-                },
-                onEnterManually = {
-                    navController.navigate(Routes.ENTRY) {
-                        popUpTo(Routes.OCR_SCAN) { inclusive = true }
-                    }
-                },
-            )
-        }
+            composable(Routes.CATEGORY_RULES) {
+                CategoryRulesScreen(onBack = { navController.popBackStack() })
+            }
 
-        composable(
-            route = Routes.OCR_REVIEW,
-            arguments = listOf(navArgument("raw") { type = NavType.StringType }),
-        ) { entry ->
-            val raw = URLDecoder.decode(entry.arguments?.getString("raw").orEmpty(), "UTF-8")
-            OcrReviewScreen(
-                rawText = raw,
-                onSaved = { navController.popBackStack(Routes.DASHBOARD, inclusive = false) },
-                onRetake = {
-                    navController.navigate(Routes.OCR_SCAN) {
-                        popUpTo(Routes.OCR_REVIEW) { inclusive = true }
-                    }
-                },
-                onEnterManually = { seed ->
-                    navController.navigate(
-                        Routes.entrySeeded(seed.amountText, seed.merchant, seed.occurredAtMillis),
-                    ) {
-                        popUpTo(Routes.OCR_SCAN) { inclusive = true }
-                    }
-                },
-            )
-        }
+            composable(
+                route = Routes.DETAIL,
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                TransactionDetailScreen(
+                    transactionId = id,
+                    onBack = { navController.popBackStack() },
+                    onEdit = { editId -> navController.navigate(Routes.entryEdit(editId)) },
+                )
+            }
 
-        composable(
-            route = Routes.ENTRY_SEEDED,
-            arguments = listOf(
-                navArgument("amount") { type = NavType.StringType; defaultValue = "" },
-                navArgument("merchant") { type = NavType.StringType; defaultValue = "" },
-                navArgument("date") { type = NavType.StringType; defaultValue = "" },
-            ),
-        ) { entry ->
-            val args = entry.arguments
-            val amount = URLDecoder.decode(args?.getString("amount").orEmpty(), "UTF-8")
-            val merchant = URLDecoder.decode(args?.getString("merchant").orEmpty(), "UTF-8")
-            val date = args?.getString("date")?.toLongOrNull()
-            EntryScreen(
-                initialAmount = amount,
-                initialMerchant = merchant,
-                initialOccurredAtMillis = date,
-                onSaved = { navController.popBackStack(Routes.DASHBOARD, inclusive = false) },
-                onCancel = { navController.popBackStack() },
-            )
+            composable(Routes.ENTRY) {
+                EntryScreen(
+                    onSaved = { navController.popBackStack() },
+                    onCancel = { navController.popBackStack() },
+                )
+            }
+
+            composable(
+                route = Routes.ENTRY_EDIT,
+                arguments = listOf(navArgument("id") { type = NavType.StringType }),
+            ) { entry ->
+                val id = entry.arguments?.getString("id").orEmpty()
+                EntryScreen(
+                    editTransactionId = id,
+                    onSaved = { navController.popBackStack() },
+                    onCancel = { navController.popBackStack() },
+                )
+            }
+
+            composable(Routes.OCR_SCAN) {
+                OcrScanScreen(
+                    onRecognised = { rawText, stagedPath ->
+                        navController.navigate(Routes.ocrReview(rawText, stagedPath))
+                    },
+                    onEnterManually = {
+                        navController.navigate(Routes.ENTRY) {
+                            popUpTo(Routes.OCR_SCAN) { inclusive = true }
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.OCR_REVIEW,
+                arguments = listOf(
+                    navArgument("raw") { type = NavType.StringType },
+                    navArgument("staged") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { entry ->
+                val raw = URLDecoder.decode(entry.arguments?.getString("raw").orEmpty(), "UTF-8")
+                val staged = URLDecoder.decode(entry.arguments?.getString("staged").orEmpty(), "UTF-8")
+                    .takeIf { it.isNotBlank() }
+                OcrReviewScreen(
+                    rawText = raw,
+                    stagedReceiptPath = staged,
+                    onSaved = { navController.popBackStack(Routes.DASHBOARD, inclusive = false) },
+                    onRetake = {
+                        navController.navigate(Routes.OCR_SCAN) {
+                            popUpTo(Routes.OCR_REVIEW) { inclusive = true }
+                        }
+                    },
+                    onEnterManually = { seed ->
+                        navController.navigate(
+                            Routes.entrySeeded(seed.amountText, seed.merchant, seed.occurredAtMillis),
+                        ) {
+                            popUpTo(Routes.OCR_SCAN) { inclusive = true }
+                        }
+                    },
+                )
+            }
+
+            composable(
+                route = Routes.ENTRY_SEEDED,
+                arguments = listOf(
+                    navArgument("amount") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("merchant") { type = NavType.StringType; defaultValue = "" },
+                    navArgument("date") { type = NavType.StringType; defaultValue = "" },
+                ),
+            ) { entry ->
+                val args = entry.arguments
+                val amount = URLDecoder.decode(args?.getString("amount").orEmpty(), "UTF-8")
+                val merchant = URLDecoder.decode(args?.getString("merchant").orEmpty(), "UTF-8")
+                val date = args?.getString("date")?.toLongOrNull()
+                EntryScreen(
+                    initialAmount = amount,
+                    initialMerchant = merchant,
+                    initialOccurredAtMillis = date,
+                    onSaved = { navController.popBackStack(Routes.DASHBOARD, inclusive = false) },
+                    onCancel = { navController.popBackStack() },
+                )
+            }
         }
     }
 }

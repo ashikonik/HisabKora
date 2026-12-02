@@ -1,6 +1,8 @@
 package com.hisabkora.app.presentation.dashboard
 
+import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
+import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.repo.AuthState
 import com.hisabkora.app.domain.repo.SyncError
@@ -97,14 +99,54 @@ class DashboardViewModelTest {
         job.cancel()
     }
 
-    private fun txn(kind: TransactionKind, amountMinor: Long) = Transaction(
+    @Test
+    fun `filters transactions by search query, category, account, and uncategorised flag`() = runTest {
+        val job = launch { viewModel.state.collect { } }
+        advanceUntilIdle()
+
+        repo.emit(
+            listOf(
+                txn(TransactionKind.EXPENSE, -300L, merchant = "Shawarma House", category = TransactionCategory.FOOD, account = AccountTag.BKASH),
+                txn(TransactionKind.EXPENSE, -500L, merchant = "Corner Stall", category = TransactionCategory.UNCATEGORISED, account = AccountTag.CASH),
+                txn(TransactionKind.EXPENSE, -900L, merchant = "DESCO", category = TransactionCategory.UTILITIES, account = AccountTag.NAGAD),
+            ),
+        )
+        advanceUntilIdle()
+
+        assertEquals(3, viewModel.state.value.transactions.size)
+
+        viewModel.onSearchQueryChange("shawarma")
+        advanceUntilIdle()
+        assertEquals(listOf("Shawarma House"), viewModel.state.value.transactions.map { it.merchant })
+
+        viewModel.onSearchQueryChange("")
+        viewModel.onToggleUncategorisedOnly()
+        advanceUntilIdle()
+        assertEquals(listOf("Corner Stall"), viewModel.state.value.transactions.map { it.merchant })
+
+        viewModel.clearFilters()
+        viewModel.onSelectAccount(AccountTag.NAGAD)
+        advanceUntilIdle()
+        assertEquals(listOf("DESCO"), viewModel.state.value.transactions.map { it.merchant })
+        job.cancel()
+    }
+
+    private fun txn(
+        kind: TransactionKind,
+        amountMinor: Long,
+        merchant: String = "M",
+        category: TransactionCategory = TransactionCategory.UNCATEGORISED,
+        account: AccountTag = AccountTag.CASH,
+    ) = Transaction(
         id = UUID.randomUUID(),
         kind = kind,
         amountMinor = amountMinor,
         currency = "BDT",
-        merchant = "M",
+        merchant = merchant,
         note = null,
         occurredAt = Instant.parse("2026-10-21T11:00:00Z"),
+        category = category,
+        accountTag = account,
     )
 }
 
@@ -124,6 +166,9 @@ private class FakeTransactionRepository : TransactionRepository {
         // double-negate every expense.
         store.map { list -> list.sumOf { it.amountMinor } }
 
+    override fun observeById(id: UUID): Flow<Transaction?> =
+        store.map { list -> list.firstOrNull { it.id == id } }
+
     override suspend fun add(
         kind: TransactionKind,
         amount: java.math.BigDecimal,
@@ -131,11 +176,45 @@ private class FakeTransactionRepository : TransactionRepository {
         note: String?,
         occurredAt: Instant,
         source: com.hisabkora.app.domain.model.TransactionSource,
+        category: TransactionCategory?,
+        accountTag: AccountTag,
+        txnId: String?,
+        feeMinor: Long,
+        reportedBalanceMinor: Long?,
+        needsReview: Boolean,
+        receiptPath: String?,
+    ): Result<Transaction> = Result.failure(SyncError.Unknown())
+
+    override suspend fun update(
+        id: UUID,
+        kind: TransactionKind,
+        amount: java.math.BigDecimal,
+        merchant: String,
+        note: String?,
+        occurredAt: Instant,
+        category: TransactionCategory,
+        accountTag: AccountTag,
+        needsReview: Boolean,
+        receiptPath: String?,
+        updatedAt: Instant,
+    ): Result<Transaction> = Result.failure(SyncError.Unknown())
+
+    override suspend fun attachReceiptAndMerge(
+        targetSmsTransactionId: UUID,
+        receiptPath: String?,
+        merchantOverride: String?,
+        categoryOverride: TransactionCategory?,
+        noteAddition: String?,
+        duplicateTransactionIdToRemove: UUID?,
+        updatedAt: Instant,
     ): Result<Transaction> = Result.failure(SyncError.Unknown())
 
     override suspend fun delete(id: UUID): Result<Unit> = Result.success(Unit)
 
     override suspend fun getById(id: UUID): Transaction? = store.value.firstOrNull { it.id == id }
+
+    override suspend fun findByTxnId(txnId: String): Transaction? =
+        store.value.firstOrNull { it.txnId == txnId }
 }
 
 private class FakeSyncRepository : SyncRepository {

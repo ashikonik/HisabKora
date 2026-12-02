@@ -1,5 +1,7 @@
 package com.hisabkora.app.presentation.dashboard
 
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -9,56 +11,68 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
+import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
+import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.repo.AuthState
 import com.hisabkora.app.domain.sync.Connectivity
 import com.hisabkora.app.domain.sync.SyncState
 import com.hisabkora.app.presentation.theme.ExpenseRed
-import com.hisabkora.app.presentation.theme.HisabKoraTheme
 import com.hisabkora.app.presentation.theme.IncomeGreen
 import com.hisabkora.app.presentation.util.Money
 import com.hisabkora.app.presentation.util.TimestampFormat
-import java.time.Instant
-import java.util.UUID
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
     onAddClick: () -> Unit,
     onScanClick: () -> Unit,
     onAccountClick: () -> Unit,
     onSyncTap: () -> Unit,
+    onTransactionClick: (String) -> Unit = {},
+    initialAccountFilter: AccountTag? = null,
     modifier: Modifier = Modifier,
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+
+    LaunchedEffect(initialAccountFilter) {
+        if (initialAccountFilter != null) {
+            viewModel.onSelectAccount(initialAccountFilter)
+        }
+    }
 
     DashboardContent(
         state = state,
@@ -66,6 +80,12 @@ fun DashboardScreen(
         onScanClick = onScanClick,
         onAccountClick = onAccountClick,
         onSyncTap = onSyncTap,
+        onTransactionClick = onTransactionClick,
+        onSearchQueryChange = viewModel::onSearchQueryChange,
+        onSelectCategory = viewModel::onSelectCategory,
+        onSelectAccount = viewModel::onSelectAccount,
+        onToggleUncategorised = viewModel::onToggleUncategorisedOnly,
+        onClearFilters = viewModel::clearFilters,
         modifier = modifier,
     )
 }
@@ -78,6 +98,12 @@ fun DashboardContent(
     onScanClick: () -> Unit,
     onAccountClick: () -> Unit,
     onSyncTap: () -> Unit,
+    onTransactionClick: (String) -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onSelectCategory: (TransactionCategory?) -> Unit = {},
+    onSelectAccount: (AccountTag?) -> Unit = {},
+    onToggleUncategorised: () -> Unit = {},
+    onClearFilters: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -86,9 +112,6 @@ fun DashboardContent(
             TopAppBar(
                 title = { Text(stringResource(R.string.dashboard_title)) },
                 actions = {
-                    // The account is the only way in and out of sync, so
-                    // it belongs on the bar the user is already looking
-                    // at — not buried in a settings screen.
                     TextButton(onClick = onAccountClick) {
                         Text(
                             when (val auth = state.authState) {
@@ -101,8 +124,6 @@ fun DashboardContent(
             )
         },
         floatingActionButton = {
-            // Two entry points, both first-class: typing a transaction and
-            // scanning a receipt are equally normal ways to record money.
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 FloatingActionButton(onClick = onScanClick) {
                     Icon(
@@ -126,23 +147,24 @@ fun DashboardContent(
         ) {
             BalanceCard(balanceMinor = state.balanceMinor)
 
-            // The chip is the app's only sync affordance. "Tap to retry"
-            // is a promise, so it is tappable — and tapping it is the
-            // manual nudge the periodic worker cannot give.
             state.syncState?.let { sync ->
-                SyncChip(
-                    syncState = sync,
-                    onTap = onSyncTap,
-                )
+                SyncChip(syncState = sync, onTap = onSyncTap)
             }
 
+            FilterControls(
+                searchQuery = state.searchQuery,
+                selectedCategory = state.selectedCategory,
+                selectedAccount = state.selectedAccount,
+                onlyUncategorised = state.onlyUncategorised,
+                onSearchQueryChange = onSearchQueryChange,
+                onSelectCategory = onSelectCategory,
+                onSelectAccount = onSelectAccount,
+                onToggleUncategorised = onToggleUncategorised,
+                onClearFilters = onClearFilters,
+            )
+
             if (state.transactions.isEmpty()) {
-                if (state.isLoading) {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) { /* Slice 1: no spinner yet; a later slice adds one. */ }
-                } else {
+                if (!state.isLoading) {
                     EmptyState(
                         message = stringResource(R.string.dashboard_empty),
                         modifier = Modifier.fillMaxSize(),
@@ -154,10 +176,84 @@ fun DashboardContent(
                         items = state.transactions,
                         key = { it.id },
                     ) { txn ->
-                        TransactionRow(txn)
+                        TransactionRow(
+                            txn = txn,
+                            onClick = { onTransactionClick(txn.id.toString()) },
+                        )
                         HorizontalDivider()
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FilterControls(
+    searchQuery: String,
+    selectedCategory: TransactionCategory?,
+    selectedAccount: AccountTag?,
+    onlyUncategorised: Boolean,
+    onSearchQueryChange: (String) -> Unit,
+    onSelectCategory: (TransactionCategory?) -> Unit,
+    onSelectAccount: (AccountTag?) -> Unit,
+    onToggleUncategorised: () -> Unit,
+    onClearFilters: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchQueryChange,
+            placeholder = { Text(stringResource(R.string.dashboard_search_hint)) },
+            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.action_clear))
+                    }
+                }
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val hasFilter = selectedCategory != null || selectedAccount != null || onlyUncategorised
+            FilterChip(
+                selected = !hasFilter,
+                onClick = onClearFilters,
+                label = { Text(stringResource(R.string.filter_all)) },
+            )
+            FilterChip(
+                selected = onlyUncategorised,
+                onClick = onToggleUncategorised,
+                label = { Text(TransactionCategory.UNCATEGORISED.label) },
+            )
+            if (selectedAccount != null) {
+                FilterChip(
+                    selected = true,
+                    onClick = { onSelectAccount(null) },
+                    label = { Text("${selectedAccount.label} ×") },
+                )
+            }
+            listOf(
+                TransactionCategory.FOOD,
+                TransactionCategory.TRANSPORT,
+                TransactionCategory.UTILITIES,
+                TransactionCategory.SHOPPING,
+                TransactionCategory.MOBILE_RECHARGE,
+            ).forEach { cat ->
+                FilterChip(
+                    selected = selectedCategory == cat,
+                    onClick = { onSelectCategory(if (selectedCategory == cat) null else cat) },
+                    label = { Text(cat.label) },
+                )
             }
         }
     }
@@ -171,12 +267,12 @@ private fun BalanceCard(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
         ),
     ) {
-        Column(modifier = Modifier.padding(20.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = stringResource(R.string.dashboard_balance_label),
                 style = MaterialTheme.typography.labelLarge,
@@ -194,15 +290,23 @@ private fun BalanceCard(
 @Composable
 private fun TransactionRow(
     txn: Transaction,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val amountColor = if (txn.kind == TransactionKind.INCOME) IncomeGreen else ExpenseRed
     val timestamp = remember(txn.occurredAt) { TimestampFormat.format(txn.occurredAt) }
-    val subtitle = txn.note?.takeIf { it.isNotBlank() }
+    val metaParts = buildList {
+        add(timestamp)
+        add(txn.category.label)
+        add(txn.accountTag.label)
+        add(txn.source.name)
+        txn.note?.takeIf { it.isNotBlank() }?.let { add(it) }
+    }
 
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
@@ -212,28 +316,11 @@ private fun TransactionRow(
                 text = txn.merchant,
                 style = MaterialTheme.typography.titleMedium,
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = timestamp,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (subtitle != null) {
-                    Text(
-                        text = "·",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
+            Text(
+                text = metaParts.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
         Text(
             text = Money.formatSignedByKind(txn.amountMinor, txn.kind),
@@ -249,10 +336,6 @@ private fun SyncChip(
     onTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Priority order matters: a failure is more urgent than a pending
-    // row, and a pending row is more urgent than connectivity. Saying
-    // "Offline" while a push has actually failed would hide the one
-    // state the user can act on.
     val (label, isError) = when {
         syncState.failed > 0 -> stringResource(R.string.sync_state_failed) to true
         syncState.inFlight -> stringResource(R.string.sync_state_in_flight) to false
@@ -282,7 +365,7 @@ private fun SyncChip(
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
-            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
         )
     }
 }
@@ -299,43 +382,6 @@ private fun EmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(32.dp),
-        )
-    }
-}
-
-@Preview(showBackground = true)
-@Composable
-private fun DashboardPreview() {
-    HisabKoraTheme {
-        DashboardContent(
-            state = DashboardUiState(
-                isLoading = false,
-                balanceMinor = 12_345L,
-                transactions = listOf(
-                    Transaction(
-                        id = UUID.randomUUID(),
-                        kind = TransactionKind.INCOME,
-                        amountMinor = 25_000L,
-                        currency = "BDT",
-                        merchant = "Freelance payment",
-                        note = "March invoice",
-                        occurredAt = Instant.now(),
-                    ),
-                    Transaction(
-                        id = UUID.randomUUID(),
-                        kind = TransactionKind.EXPENSE,
-                        amountMinor = 1_250L,
-                        currency = "BDT",
-                        merchant = "bKash — groceries",
-                        note = null,
-                        occurredAt = Instant.now(),
-                    ),
-                ),
-            ),
-            onAddClick = {},
-            onScanClick = {},
-            onAccountClick = {},
-            onSyncTap = {},
         )
     }
 }

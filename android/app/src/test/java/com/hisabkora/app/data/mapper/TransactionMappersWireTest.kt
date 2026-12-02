@@ -33,16 +33,19 @@ class TransactionMappersWireTest {
     private val fixed = Instant.parse("2026-10-21T12:00:00Z")
 
     @Test
-    fun `toWire on a push drops source, keeps the signed amount, stamps updatedAt`() {
+    fun `toWire on a push preserves provenance, category, accountTag, signed amount, and updatedAt`() {
         val entity = TransactionEntity(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "EXPENSE",
-            amountMinor = -39600L,           // 396.00 taka expense
+            amountMinor = -39600L,
             currency = "BDT",
             merchant = "SHAWARMA HOUSE",
             note = "lunch",
             occurredAtMillis = Instant.parse("2026-07-12T00:00:00Z").toEpochMilli(),
-            source = "OCR",                  // local-only — must NOT round-trip
+            source = "OCR",
+            category = "FOOD",
+            accountTag = "BKASH",
+            updatedAtMillis = fixed.toEpochMilli(),
         )
         val delta = TransactionDelta(entity, TransactionDelta.DeltaKind.Push)
 
@@ -55,11 +58,12 @@ class TransactionMappersWireTest {
         assertEquals(-39600L, upsert.amountMinor)
         assertEquals("BDT", upsert.currency)
         assertEquals("SHAWARMA HOUSE", upsert.merchant)
+        assertEquals("FOOD", upsert.category)
+        assertEquals("BKASH", upsert.accountTag)
+        assertEquals("OCR", upsert.source)
         assertEquals("lunch", upsert.note)
         assertEquals("2026-07-12T00:00:00Z", upsert.occurredAt)
         assertEquals("2026-10-21T12:00:00Z", upsert.updatedAt)
-        // `source` is not on the wire at all.
-        assertFalse("push wire must omit source — backend drops it", upsert.toString().contains("source"))
     }
 
     @Test

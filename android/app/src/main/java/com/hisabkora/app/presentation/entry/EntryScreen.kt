@@ -2,15 +2,15 @@ package com.hisabkora.app.presentation.entry
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -26,18 +26,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.domain.model.TransactionCategory
+import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.presentation.components.AccountSelectorSection
+import com.hisabkora.app.presentation.components.AmountTextField
+import com.hisabkora.app.presentation.components.CategorySelectorSection
+import com.hisabkora.app.presentation.components.DatePickerRow
+import com.hisabkora.app.presentation.components.KindSelectorRow
+import com.hisabkora.app.presentation.components.RememberCategoryRow
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun EntryScreen(
     onSaved: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    editTransactionId: String? = null,
     initialAmount: String? = null,
     initialMerchant: String? = null,
     initialOccurredAtMillis: Long? = null,
@@ -46,11 +54,16 @@ fun EntryScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     val event by viewModel.events.collectAsStateWithLifecycle()
 
-    // Seed from prefilled values once, when the screen first appears with
-    // them. Recomposition does not re-trigger this because the LaunchedEffect
-    // key is the combined string of the seed — only a different seed would.
+    LaunchedEffect(editTransactionId) {
+        if (!editTransactionId.isNullOrBlank()) {
+            viewModel.loadForEdit(editTransactionId)
+        }
+    }
+
     LaunchedEffect(initialAmount, initialMerchant, initialOccurredAtMillis) {
-        if (initialAmount != null || initialMerchant != null || initialOccurredAtMillis != null) {
+        if (editTransactionId == null &&
+            (initialAmount != null || initialMerchant != null || initialOccurredAtMillis != null)
+        ) {
             viewModel.prefill(
                 amountText = initialAmount.orEmpty(),
                 merchant = initialMerchant.orEmpty(),
@@ -59,8 +72,6 @@ fun EntryScreen(
         }
     }
 
-    // One-shot: navigate back exactly once per Saved event. Guarded so a
-    // recomposition triggered by the navigation itself doesn't re-fire.
     var handled by remember { mutableStateOf(false) }
     LaunchedEffect(event) {
         if (event is EntryEvent.Saved && !handled) {
@@ -72,10 +83,18 @@ fun EntryScreen(
 
     EntryContent(
         state = state,
-        onKindChange = viewModel::onKindChange,
+        onKindChange = { kind ->
+            viewModel.onKindChange(
+                if (kind == TransactionKind.INCOME) EntryUiState.Kind.INCOME else EntryUiState.Kind.EXPENSE,
+            )
+        },
         onAmountChange = viewModel::onAmountChange,
         onMerchantChange = viewModel::onMerchantChange,
+        onCategoryChange = viewModel::onCategoryChange,
+        onAccountChange = viewModel::onAccountChange,
+        onDateChange = viewModel::onDateChange,
         onNoteChange = viewModel::onNoteChange,
+        onRememberCategoryChange = viewModel::onRememberCategoryChange,
         onSave = viewModel::onSave,
         onCancel = onCancel,
         modifier = modifier,
@@ -86,10 +105,14 @@ fun EntryScreen(
 @Composable
 fun EntryContent(
     state: EntryUiState,
-    onKindChange: (EntryUiState.Kind) -> Unit,
+    onKindChange: (TransactionKind) -> Unit,
     onAmountChange: (String) -> Unit,
     onMerchantChange: (String) -> Unit,
+    onCategoryChange: (TransactionCategory) -> Unit,
+    onAccountChange: (AccountTag) -> Unit,
+    onDateChange: (Long) -> Unit,
     onNoteChange: (String) -> Unit,
+    onRememberCategoryChange: (Boolean) -> Unit,
     onSave: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
@@ -98,52 +121,47 @@ fun EntryContent(
 
     Scaffold(
         modifier = modifier,
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.entry_title)) }) },
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        stringResource(
+                            if (state.isEditMode) R.string.entry_title_edit else R.string.entry_title,
+                        ),
+                    )
+                },
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = state.kind == EntryUiState.Kind.EXPENSE,
-                    onClick = { onKindChange(EntryUiState.Kind.EXPENSE) },
-                    label = { Text(stringResource(R.string.entry_kind_expense)) },
-                )
-                FilterChip(
-                    selected = state.kind == EntryUiState.Kind.INCOME,
-                    onClick = { onKindChange(EntryUiState.Kind.INCOME) },
-                    label = { Text(stringResource(R.string.entry_kind_income)) },
-                )
-            }
+            KindSelectorRow(
+                selected = state.toTransactionKind(),
+                onSelect = onKindChange,
+            )
 
-            OutlinedTextField(
+            AmountTextField(
                 value = state.amountText,
                 onValueChange = onAmountChange,
-                label = { Text(stringResource(R.string.entry_label_amount)) },
                 isError = EntryUiState.Errors.isActive(
                     errorMask,
                     EntryUiState.Errors.AMOUNT_REQUIRED,
                 ) || EntryUiState.Errors.isActive(errorMask, EntryUiState.Errors.AMOUNT_INVALID),
                 supportingText = {
-                    val m = errorMask
                     when {
-                        EntryUiState.Errors.isActive(m, EntryUiState.Errors.AMOUNT_REQUIRED) ->
+                        EntryUiState.Errors.isActive(errorMask, EntryUiState.Errors.AMOUNT_REQUIRED) ->
                             Text(stringResource(R.string.entry_error_amount_required))
-                        EntryUiState.Errors.isActive(m, EntryUiState.Errors.AMOUNT_INVALID) ->
+                        EntryUiState.Errors.isActive(errorMask, EntryUiState.Errors.AMOUNT_INVALID) ->
                             Text(stringResource(R.string.entry_error_amount_invalid))
                         else -> {}
                     }
                 },
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Decimal,
-                    imeAction = ImeAction.Next,
-                ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
             )
 
             OutlinedTextField(
@@ -158,6 +176,31 @@ fun EntryContent(
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            CategorySelectorSection(
+                selected = state.category,
+                onSelect = onCategoryChange,
+            )
+
+            if (state.category != TransactionCategory.UNCATEGORISED) {
+                RememberCategoryRow(
+                    checked = state.rememberCategory,
+                    merchant = state.merchant,
+                    onCheckedChange = onRememberCategoryChange,
+                )
+            }
+
+            AccountSelectorSection(
+                selected = state.accountTag,
+                onSelect = onAccountChange,
+            )
+
+            state.occurredAtMillis?.let { millis ->
+                DatePickerRow(
+                    occurredAtMillis = millis,
+                    onDateSelected = onDateChange,
+                )
+            }
 
             OutlinedTextField(
                 value = state.note,
@@ -188,7 +231,7 @@ fun EntryContent(
 
             if (EntryUiState.Errors.isActive(errorMask, EntryUiState.Errors.SAVE_FAILED)) {
                 Text(
-                    text = "Could not save — please try again.",
+                    text = stringResource(R.string.entry_error_save_failed),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )

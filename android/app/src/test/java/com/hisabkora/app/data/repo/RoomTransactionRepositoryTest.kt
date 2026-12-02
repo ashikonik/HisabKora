@@ -3,6 +3,8 @@ package com.hisabkora.app.data.repo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.hisabkora.app.data.db.HisabKoraDatabase
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.model.TransactionSource
 import kotlinx.coroutines.flow.first
@@ -128,5 +130,90 @@ class RoomTransactionRepositoryTest {
         assertEquals(2, rows.size)
         assertEquals(TransactionSource.OCR, rows.first { it.merchant == "Scanned one" }.source)
         assertEquals(TransactionSource.MANUAL, rows.first { it.merchant == "Manual one" }.source)
+    }
+
+    @Test
+    fun `update edits fields, preserves provenance, and re-flags PENDING`() = runTest {
+        val created = repo.add(
+            TransactionKind.EXPENSE,
+            BigDecimal("50"),
+            merchant = "Old Merchant",
+            note = null,
+            occurredAt = Instant.parse("2026-10-01T00:00:00Z"),
+        ).getOrThrow()
+
+        db.syncStateDao().deleteById(created.id.toString())
+
+        val updated = repo.update(
+            id = created.id,
+            kind = TransactionKind.INCOME,
+            amount = BigDecimal("75.50"),
+            merchant = "New Merchant",
+            note = "updated",
+            occurredAt = Instant.parse("2026-10-05T00:00:00Z"),
+            category = TransactionCategory.SALARY,
+            accountTag = AccountTag.BKASH,
+        ).getOrThrow()
+
+        assertEquals(TransactionKind.INCOME, updated.kind)
+        assertEquals(7550L, updated.amountMinor)
+        assertEquals(TransactionCategory.SALARY, updated.category)
+        assertEquals(AccountTag.BKASH, updated.accountTag)
+        assertEquals("PENDING", db.syncStateDao().getById(created.id.toString())?.status)
+    }
+
+    @Test
+    fun `duplicate txnId returns existing row instead of inserting twice`() = runTest {
+        val first = repo.add(
+            kind = TransactionKind.EXPENSE,
+            amount = BigDecimal("120"),
+            merchant = "Unimart",
+            note = null,
+            occurredAt = Instant.parse("2026-10-05T10:00:00Z"),
+            source = TransactionSource.SMS,
+            accountTag = AccountTag.BKASH,
+            txnId = "TXN-999",
+        ).getOrThrow()
+
+        val second = repo.add(
+            kind = TransactionKind.EXPENSE,
+            amount = BigDecimal("120"),
+            merchant = "Unimart",
+            note = null,
+            occurredAt = Instant.parse("2026-10-05T10:00:00Z"),
+            source = TransactionSource.SMS,
+            accountTag = AccountTag.BKASH,
+            txnId = "TXN-999",
+        ).getOrThrow()
+
+        assertEquals(first.id, second.id)
+        assertEquals(1, repo.observeAll().first().size)
+    }
+
+    @Test
+    fun `attachReceiptAndMerge attaches receipt photo and removes duplicate entry`() = runTest {
+        val sms = repo.add(
+            kind = TransactionKind.EXPENSE,
+            amount = BigDecimal("396"),
+            merchant = "bKash Payment",
+            note = null,
+            occurredAt = Instant.parse("2026-10-05T10:00:00Z"),
+            source = TransactionSource.SMS,
+            accountTag = AccountTag.BKASH,
+            txnId = "BK-123",
+        ).getOrThrow()
+
+        val merged = repo.attachReceiptAndMerge(
+            targetSmsTransactionId = sms.id,
+            receiptPath = "/data/local/receipt.jpg",
+            merchantOverride = "Shawarma House",
+            categoryOverride = TransactionCategory.FOOD,
+            noteAddition = "Lunch receipt",
+        ).getOrThrow()
+
+        assertEquals("Shawarma House", merged.merchant)
+        assertEquals(TransactionCategory.FOOD, merged.category)
+        assertEquals("/data/local/receipt.jpg", merged.receiptPath)
+        assertEquals(1, repo.observeAll().first().size)
     }
 }

@@ -382,4 +382,121 @@ class MigrationTest {
 
         db.close()
     }
+
+    // ─────────────────────────────────────────────────────────────────────────
+    // v3 → v4 — add category, account_tag, txn_id (unique), fee_minor,
+    // reported_balance_minor, needs_review, receipt_path, updated_at_millis,
+    // plus merchant_category_rules and pending_sms_reviews tables.
+    // ─────────────────────────────────────────────────────────────────────────
+
+    private fun seedV3Database(rows: List<V2Row>) {
+        val callback = object : SupportSQLiteOpenHelper.Callback(3) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `transactions` (
+                        `id` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `amount_minor` INTEGER NOT NULL,
+                        `currency` TEXT NOT NULL,
+                        `merchant` TEXT NOT NULL,
+                        `note` TEXT,
+                        `occurred_at_millis` INTEGER NOT NULL,
+                        `source` TEXT NOT NULL DEFAULT 'MANUAL',
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `sync_state` (
+                        `transaction_id` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `last_attempt_at_millis` INTEGER,
+                        `last_error` TEXT,
+                        PRIMARY KEY(`transaction_id`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_sync_state_status` ON `sync_state` (`status`)")
+            }
+
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }
+
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(callback)
+                .build(),
+        )
+
+        helper.writableDatabase.apply {
+            rows.forEach { row ->
+                execSQL(
+                    """
+                    INSERT INTO transactions
+                        (id, kind, amount_minor, currency, merchant, note, occurred_at_millis, source)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                    arrayOf(
+                        row.id,
+                        row.kind,
+                        row.amountMinor,
+                        "BDT",
+                        row.merchant,
+                        row.note,
+                        row.occurredAtMillis,
+                        row.source,
+                    ),
+                )
+                execSQL(
+                    "INSERT INTO sync_state (transaction_id, status) VALUES (?, 'SYNCED')",
+                    arrayOf(row.id),
+                )
+            }
+        }
+        helper.close()
+    }
+
+    @Test
+    fun `v3 to v4 upgrade preserves rows and backfills defaults plus new tables`() = runTest {
+        val row = V2Row(merchant = "Shwapno", amountMinor = -42_000L)
+        seedV3Database(listOf(row))
+
+        val db = openAtV2()
+        val migrated = db.transactionDao().getById(row.id)
+
+        assertEquals("Shwapno", migrated?.merchant)
+        assertEquals("UNCATEGORISED", migrated?.category)
+        assertEquals("CASH", migrated?.accountTag)
+        assertEquals(row.occurredAtMillis, migrated?.updatedAtMillis)
+
+        // Two manual rows with null txn_id both succeed despite unique index on txn_id.
+        db.transactionDao().upsert(
+            TransactionEntity(
+                id = UUID.randomUUID().toString(),
+                kind = "EXPENSE",
+                amountMinor = -500L,
+                currency = "BDT",
+                merchant = "Tea",
+                note = null,
+                occurredAtMillis = row.occurredAtMillis,
+                txnId = null,
+            ),
+        )
+        assertEquals(2, db.transactionDao().getAll().size)
+
+        db.merchantCategoryRuleDao().upsert(
+            MerchantCategoryRuleEntity(
+                merchantKey = "shwapno",
+                displayMerchant = "Shwapno",
+                category = "SHOPPING",
+                updatedAtMillis = row.occurredAtMillis,
+            ),
+        )
+        assertEquals("SHOPPING", db.merchantCategoryRuleDao().getByKey("shwapno")?.category)
+
+        db.close()
+    }
 }

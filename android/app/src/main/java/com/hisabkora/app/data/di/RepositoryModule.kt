@@ -3,7 +3,9 @@ package com.hisabkora.app.data.di
 import com.hisabkora.app.data.auth.AuthTokenRepository
 import com.hisabkora.app.data.auth.AuthTokenStore
 import com.hisabkora.app.data.repo.RetrofitSyncRepository
+import com.hisabkora.app.data.repo.RoomCategoryRuleRepository
 import com.hisabkora.app.data.repo.RoomTransactionRepository
+import com.hisabkora.app.domain.category.CategoryRuleRepository
 import com.hisabkora.app.domain.repo.SyncRepository
 import com.hisabkora.app.domain.repo.TransactionRepository
 import com.hisabkora.app.sync.SyncAnchorRepository
@@ -30,6 +32,12 @@ abstract class RepositoryModule {
     abstract fun bindTransactionRepository(
         impl: RoomTransactionRepository,
     ): TransactionRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindCategoryRuleRepository(
+        impl: RoomCategoryRuleRepository,
+    ): CategoryRuleRepository
 
     /**
      * Slice 3 wires the network-backed sync repository here. Commit 1

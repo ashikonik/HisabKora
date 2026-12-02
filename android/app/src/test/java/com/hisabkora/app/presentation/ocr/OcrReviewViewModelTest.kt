@@ -1,6 +1,8 @@
 package com.hisabkora.app.presentation.ocr
 
+import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
+import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.ocr.Confidence
@@ -304,6 +306,9 @@ private class FakeTransactionRepository : TransactionRepository {
     override fun observeBalance(): Flow<Long> =
         store.map { list -> list.sumOf { if (it.kind == TransactionKind.INCOME) it.amountMinor else -it.amountMinor } }
 
+    override fun observeById(id: UUID): Flow<Transaction?> =
+        store.map { list -> list.firstOrNull { it.id == id } }
+
     override suspend fun add(
         kind: TransactionKind,
         amount: BigDecimal,
@@ -311,6 +316,13 @@ private class FakeTransactionRepository : TransactionRepository {
         note: String?,
         occurredAt: Instant,
         source: TransactionSource,
+        category: TransactionCategory?,
+        accountTag: AccountTag,
+        txnId: String?,
+        feeMinor: Long,
+        reportedBalanceMinor: Long?,
+        needsReview: Boolean,
+        receiptPath: String?,
     ): Result<Transaction> {
         addCallCount++
         lastAdd = AddCall(kind, amount, merchant, note, occurredAt, source)
@@ -327,10 +339,36 @@ private class FakeTransactionRepository : TransactionRepository {
             note = note,
             occurredAt = occurredAt,
             source = source,
+            category = category ?: TransactionCategory.UNCATEGORISED,
+            accountTag = accountTag,
         )
         store.value = store.value + txn
         return Result.success(txn)
     }
+
+    override suspend fun update(
+        id: UUID,
+        kind: TransactionKind,
+        amount: BigDecimal,
+        merchant: String,
+        note: String?,
+        occurredAt: Instant,
+        category: TransactionCategory,
+        accountTag: AccountTag,
+        needsReview: Boolean,
+        receiptPath: String?,
+        updatedAt: Instant,
+    ): Result<Transaction> = Result.failure(UnsupportedOperationException())
+
+    override suspend fun attachReceiptAndMerge(
+        targetSmsTransactionId: UUID,
+        receiptPath: String?,
+        merchantOverride: String?,
+        categoryOverride: TransactionCategory?,
+        noteAddition: String?,
+        duplicateTransactionIdToRemove: UUID?,
+        updatedAt: Instant,
+    ): Result<Transaction> = Result.failure(UnsupportedOperationException())
 
     override suspend fun delete(id: UUID): Result<Unit> {
         store.value = store.value.filterNot { it.id == id }
@@ -338,6 +376,9 @@ private class FakeTransactionRepository : TransactionRepository {
     }
 
     override suspend fun getById(id: UUID): Transaction? = store.value.firstOrNull { it.id == id }
+
+    override suspend fun findByTxnId(txnId: String): Transaction? =
+        store.value.firstOrNull { it.txnId == txnId }
 }
 
 /**

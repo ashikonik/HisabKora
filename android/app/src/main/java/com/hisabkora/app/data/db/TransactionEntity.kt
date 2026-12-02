@@ -2,28 +2,22 @@ package com.hisabkora.app.data.db
 
 import androidx.room.ColumnInfo
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 
-/**
- * Room row for a transaction.
- *
- * Money is stored as a signed integer count of the currency's smallest unit
- * (paisa for BDT) rather than a floating-point or Double. Signed so that
- * income (+) and expense (−) sum directly into a balance with no
- * CASE/IF in SQL — the SUM() is the balance.
- *
- * The id is a client-generated UUID. Slice 3 keeps that as the primary
- * key — there is no separate serverId column because the backend already
- * uses the client UUID as PK on `transactions.user_id, transactions.id`.
- */
-@Entity(tableName = "transactions")
+@Entity(
+    tableName = "transactions",
+    indices = [
+        Index(value = ["txn_id"], unique = true),
+    ],
+)
 data class TransactionEntity(
     @PrimaryKey
     @ColumnInfo(name = "id")
     val id: String,
 
     @ColumnInfo(name = "kind")
-    val kind: String,          // "INCOME" | "EXPENSE" — stored as text, parsed via enum
+    val kind: String,
 
     /** Signed minor units: positive for INCOME, negative for EXPENSE. */
     @ColumnInfo(name = "amount_minor")
@@ -41,13 +35,30 @@ data class TransactionEntity(
     @ColumnInfo(name = "occurred_at_millis")
     val occurredAtMillis: Long,
 
-    /**
-     * Provenance — "MANUAL" | "OCR". Added in schema v2.
-     *
-     * Defaults to MANUAL so that any caller constructing an entity (including
-     * tests written before Slice 2) keeps working, and so the v1→v2 migration's
-     * ALTER TABLE default matches the Kotlin default exactly.
-     */
     @ColumnInfo(name = "source", defaultValue = "MANUAL")
     val source: String = "MANUAL",
+
+    @ColumnInfo(name = "category", defaultValue = "UNCATEGORISED")
+    val category: String = "UNCATEGORISED",
+
+    @ColumnInfo(name = "account_tag", defaultValue = "CASH")
+    val accountTag: String = "CASH",
+
+    @ColumnInfo(name = "txn_id")
+    val txnId: String? = null,
+
+    @ColumnInfo(name = "fee_minor", defaultValue = "0")
+    val feeMinor: Long = 0L,
+
+    @ColumnInfo(name = "reported_balance_minor")
+    val reportedBalanceMinor: Long? = null,
+
+    @ColumnInfo(name = "needs_review", defaultValue = "0")
+    val needsReview: Boolean = false,
+
+    @ColumnInfo(name = "receipt_path")
+    val receiptPath: String? = null,
+
+    @ColumnInfo(name = "updated_at_millis", defaultValue = "0")
+    val updatedAtMillis: Long = occurredAtMillis,
 )

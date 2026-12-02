@@ -2,31 +2,34 @@ package com.hisabkora.app.presentation.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.domain.model.Transaction
+import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.repo.SyncRepository
 import com.hisabkora.app.domain.repo.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import javax.inject.Inject
 
-/**
- * Surfaces the transactions list + balance to the dashboard, along with
- * the auth state and the sync status the chip renders.
- *
- * Combines the repository's transaction flows with the auth and sync
- * flows into one state. `SharingStarted.WhileSubscribed(5_000)` keeps the
- * upstream Room queries alive across a short subscription gap (e.g.
- * configuration change) but tears them down if no one observes for 5 s,
- * which matters when the dashboard is one of several destinations in a
- * future back stack.
- */
+private data class LedgerFilter(
+    val searchQuery: String = "",
+    val selectedCategory: TransactionCategory? = null,
+    val selectedAccount: AccountTag? = null,
+    val onlyUncategorised: Boolean = false,
+)
+
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
     private val repo: TransactionRepository,
     private val syncRepo: SyncRepository,
 ) : ViewModel() {
+
+    private val filter = MutableStateFlow(LedgerFilter())
 
     val state: StateFlow<DashboardUiState> =
         combine(
@@ -34,11 +37,17 @@ class DashboardViewModel @Inject constructor(
             repo.observeBalance(),
             syncRepo.observeAuthState(),
             syncRepo.observeSyncState(),
-        ) { rows, balance, auth, sync ->
+            filter,
+        ) { rows, balance, auth, sync, activeFilter ->
+            val filteredRows = applyFilter(rows, activeFilter)
             DashboardUiState(
                 isLoading = false,
-                transactions = rows,
+                transactions = filteredRows,
                 balanceMinor = balance,
+                searchQuery = activeFilter.searchQuery,
+                selectedCategory = activeFilter.selectedCategory,
+                selectedAccount = activeFilter.selectedAccount,
+                onlyUncategorised = activeFilter.onlyUncategorised,
                 authState = auth,
                 syncState = sync,
             )
@@ -47,6 +56,41 @@ class DashboardViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
             initialValue = DashboardUiState(),
         )
+
+    fun onSearchQueryChange(query: String) =
+        filter.update { it.copy(searchQuery = query) }
+
+    fun onSelectCategory(category: TransactionCategory?) =
+        filter.update { it.copy(selectedCategory = category, onlyUncategorised = false) }
+
+    fun onSelectAccount(accountTag: AccountTag?) =
+        filter.update { it.copy(selectedAccount = accountTag) }
+
+    fun onToggleUncategorisedOnly() =
+        filter.update {
+            val next = !it.onlyUncategorised
+            it.copy(onlyUncategorised = next, selectedCategory = null)
+        }
+
+    fun clearFilters() {
+        filter.value = LedgerFilter()
+    }
+
+    private fun applyFilter(rows: List<Transaction>, f: LedgerFilter): List<Transaction> {
+        val q = f.searchQuery.trim().lowercase()
+        return rows.filter { tx ->
+            val matchesQuery = q.isEmpty() ||
+                tx.merchant.lowercase().contains(q) ||
+                (tx.note?.lowercase()?.contains(q) == true)
+            val matchesCategory = when {
+                f.onlyUncategorised -> tx.category == TransactionCategory.UNCATEGORISED
+                f.selectedCategory != null -> tx.category == f.selectedCategory
+                else -> true
+            }
+            val matchesAccount = f.selectedAccount == null || tx.accountTag == f.selectedAccount
+            matchesQuery && matchesCategory && matchesAccount
+        }
+    }
 
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L

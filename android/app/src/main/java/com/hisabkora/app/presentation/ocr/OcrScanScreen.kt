@@ -2,7 +2,9 @@ package com.hisabkora.app.presentation.ocr
 
 import android.Manifest
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
@@ -10,15 +12,20 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -32,8 +39,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -44,20 +53,10 @@ import com.hisabkora.app.R
 import java.io.File
 import java.util.concurrent.Executor
 
-/**
- * Camera screen for Slice 2.
- *
- * CameraX is bound to the composition's lifecycle so unbinding is automatic,
- * and capture writes into the app's own cache dir through a narrow FileProvider
- * — the image never touches shared storage.
- *
- * Manual entry remains reachable from this screen at all times. A device with no
- * camera, or a user who declines the permission, must not be stranded here.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OcrScanScreen(
-    onRecognised: (rawText: String) -> Unit,
+    onRecognised: (rawText: String, stagedReceiptPath: String?) -> Unit,
     onEnterManually: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: OcrScanViewModel = hiltViewModel(),
@@ -77,14 +76,20 @@ fun OcrScanScreen(
         onResult = { granted -> hasPermission = granted },
     )
 
-    // One-shot: hand the raw OCR text to the review screen once recognition
-    // completes. The parse result itself is discarded by design — re-parsing
-    // belongs to the review VM so prefill stays idempotent and recomposition-
-    // safe.
+    val galleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia(),
+        onResult = { uri ->
+            if (uri != null) {
+                viewModel.onGalleryUriSelected(uri)
+            }
+        },
+    )
+
     LaunchedEffect(state.parsed) {
         val parsed = state.parsed ?: return@LaunchedEffect
+        val stagedPath = state.stagedReceiptPath
         viewModel.consumeParsed()
-        onRecognised(parsed.rawText)
+        onRecognised(parsed.rawText, stagedPath)
     }
 
     Scaffold(
@@ -95,33 +100,46 @@ fun OcrScanScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
+            verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
         ) {
-            // A camera-bind failure means there is no preview to show; drop
-            // back to the rationale rather than leaving a black rectangle.
+            val previewFile = state.pendingPreviewFile
             val bindFailed = state.error is OcrScanError.CameraBindFailed
 
             when {
+                previewFile != null -> ImagePreviewPane(
+                    file = previewFile,
+                    onRetake = viewModel::discardPreview,
+                    onScan = viewModel::scanPendingPreview,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                )
+
                 hasPermission && !bindFailed -> CameraPreview(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     createTarget = viewModel.captureFiles::create,
-                    onCaptured = viewModel::recognise,
+                    onCaptured = viewModel::onCapturedForPreview,
                     onBindFailure = viewModel::reportCameraBindFailure,
                     enabled = !state.recognising,
                 )
 
                 else -> PermissionRationale(
-                    modifier = Modifier.padding(24.dp),
+                    modifier = Modifier.weight(1f).padding(24.dp),
                     onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                    onEnterManually = onEnterManually,
                 )
             }
 
-            Text(
-                text = stringResource(R.string.ocr_scan_hint),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(horizontal = 24.dp),
-            )
+            if (state.recognising) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CircularProgressIndicator()
+                    Text(
+                        text = stringResource(R.string.ocr_scan_status_recognising),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
+            }
 
             if (state.error is OcrScanError.RecognitionFailed) {
                 Text(
@@ -132,22 +150,82 @@ fun OcrScanScreen(
                 )
             }
 
-            OutlinedButton(
-                onClick = onEnterManually,
-                modifier = Modifier.padding(horizontal = 24.dp),
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(stringResource(R.string.ocr_scan_action_manual))
+                OutlinedButton(
+                    onClick = {
+                        galleryLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    enabled = !state.recognising,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(imageVector = Icons.Filled.PhotoLibrary, contentDescription = null)
+                    Text("  ${stringResource(R.string.ocr_scan_action_gallery)}")
+                }
+                OutlinedButton(
+                    onClick = {
+                        viewModel.discardPreview()
+                        onEnterManually()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.ocr_scan_action_manual))
+                }
             }
         }
     }
 }
 
-/**
- * CameraX preview with a capture button.
- *
- * The provider is bound to the lifecycle owner and unbound in [DisposableEffect],
- * which is what releases the camera when the screen leaves the composition.
- */
+@Composable
+private fun ImagePreviewPane(
+    file: File,
+    onRetake: () -> Unit,
+    onScan: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val bitmap = remember(file.absolutePath) {
+        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    }
+
+    Column(
+        modifier = modifier.padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = stringResource(R.string.ocr_scan_preview_desc),
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(stringResource(R.string.ocr_scan_status_capture_failed))
+            }
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            OutlinedButton(onClick = onRetake, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.ocr_scan_action_recapture))
+            }
+            Button(onClick = onScan, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.ocr_scan_action_scan_now))
+            }
+        }
+    }
+}
+
 @Composable
 private fun CameraPreview(
     createTarget: () -> File,
@@ -173,7 +251,6 @@ private fun CameraPreview(
                 val providerFuture = ProcessCameraProvider.getInstance(ctx)
                 providerFuture.addListener({
                     val provider = providerFuture.get()
-
                     val preview = Preview.Builder().build().also {
                         it.surfaceProvider = previewView.surfaceProvider
                     }
@@ -192,9 +269,6 @@ private fun CameraPreview(
                     }.onSuccess {
                         imageCapture = capture
                     }.onFailure(onBindFailure)
-
-                    // If binding fails (no camera, or camera in use), fall back
-                    // to manual entry rather than showing a black rectangle.
                 }, executor)
 
                 previewView
@@ -216,9 +290,6 @@ private fun CameraPreview(
                             }
 
                             override fun onError(exception: ImageCaptureException) {
-                                // The shutter failed (camera busy, storage full).
-                                // The target file may have been partially
-                                // written — drop it so a retry starts clean.
                                 runCatching { target.delete() }
                             }
                         },
@@ -228,15 +299,6 @@ private fun CameraPreview(
             ) {
                 Text(stringResource(R.string.ocr_scan_action_capture))
             }
-        } else {
-            CircularProgressIndicator(
-                modifier = Modifier.align(Alignment.Center),
-            )
-            Text(
-                text = stringResource(R.string.ocr_scan_status_recognising),
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp),
-            )
         }
     }
 }
@@ -245,7 +307,6 @@ private fun CameraPreview(
 private fun PermissionRationale(
     modifier: Modifier = Modifier,
     onRequest: () -> Unit,
-    onEnterManually: () -> Unit,
 ) {
     Column(
         modifier = modifier,

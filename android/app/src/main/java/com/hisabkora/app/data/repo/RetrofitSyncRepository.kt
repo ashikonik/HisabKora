@@ -342,7 +342,8 @@ class RetrofitSyncRepository @Inject constructor(
 
         // A null result is a tombstone; apply as a local delete and
         // drop the sync_state row so it doesn't loop forever.
-        val entity = dto.toEntityOrNull()
+        val existing = transactionDao.getById(dto.id)
+        val entity = dto.toEntityOrNull(existingReceiptPath = existing?.receiptPath)
         if (entity == null) {
             transactionDao.deleteById(dto.id)
             syncStateDao.deleteById(dto.id)

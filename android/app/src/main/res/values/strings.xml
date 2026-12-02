@@ -1,14 +1,23 @@
 <resources>
     <string name="app_name">HisabKora</string>
 
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_accounts">Accounts</string>
+    <string name="nav_analytics">Analytics</string>
+    <string name="nav_review">Review</string>
+
     <!-- Dashboard -->
     <string name="dashboard_title">HisabKora</string>
     <string name="dashboard_empty">No transactions yet. Tap + to add one.</string>
     <string name="dashboard_total_label">Total</string>
     <string name="dashboard_balance_label">Balance</string>
+    <string name="dashboard_search_hint">Search merchant or note</string>
+    <string name="filter_all">All</string>
 
     <!-- Manual entry -->
     <string name="entry_title">New transaction</string>
+    <string name="entry_title_edit">Edit transaction</string>
     <string name="entry_kind_income">Income</string>
     <string name="entry_kind_expense">Expense</string>
     <string name="entry_label_amount">Amount</string>
@@ -18,6 +27,35 @@
     <string name="entry_action_cancel">Cancel</string>
     <string name="entry_error_amount_required">Enter an amount</string>
     <string name="entry_error_amount_invalid">Amount must be a positive number</string>
+    <string name="entry_error_save_failed">Could not save — please try again.</string>
+
+    <!-- Labels & actions -->
+    <string name="label_category">Category</string>
+    <string name="label_account">Account / wallet</string>
+    <string name="label_source">Source</string>
+    <string name="label_txn_id">TxnID</string>
+    <string name="label_fee">Fee</string>
+    <string name="label_sms_balance">SMS balance</string>
+    <string name="label_saved_receipt">Attached receipt</string>
+    <string name="remember_category_generic">Remember category for this merchant</string>
+    <string name="remember_category_for_merchant">Remember category for %1$s</string>
+    <string name="action_ok">OK</string>
+    <string name="action_back">Back</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_edit">Edit</string>
+    <string name="action_delete">Delete</string>
+
+    <!-- Transaction details -->
+    <string name="detail_title">Transaction details</string>
+    <string name="detail_not_found">Transaction not found.</string>
+    <string name="detail_delete_title">Delete transaction?</string>
+    <string name="detail_delete_message">This removes the entry from your ledger and syncs the deletion.</string>
+
+    <!-- Accounts & category rules -->
+    <string name="accounts_title">Accounts &amp; balances</string>
+    <string name="accounts_combined_total">Combined total</string>
+    <string name="category_rules_title">Saved merchant categories</string>
+    <string name="category_rules_empty">No saved merchant corrections yet.</string>
 
     <!-- List item -->
     <string name="list_amount_format_income">+ %1$s</string>
@@ -31,6 +69,9 @@
     <string name="ocr_scan_title">Scan receipt</string>
     <string name="ocr_scan_action_capture">Capture</string>
     <string name="ocr_scan_action_recapture">Retake</string>
+    <string name="ocr_scan_action_scan_now">Scan receipt</string>
+    <string name="ocr_scan_action_gallery">Gallery</string>
+    <string name="ocr_scan_preview_desc">Receipt preview</string>
     <string name="ocr_scan_permission_rationale">HisabKora needs the camera to read your receipt. Your photo is processed on this device and is never uploaded.</string>
     <string name="ocr_scan_permission_denied">Camera access is off. Enable it in Settings to scan receipts, or add the transaction manually.</string>
     <string name="ocr_scan_action_settings">Open settings</string>
@@ -51,8 +92,14 @@
     <string name="ocr_review_hide_raw">Hide raw text</string>
     <string name="ocr_review_occurred_at">Date</string>
     <string name="ocr_review_date_low">We read this date, but it was ambiguous — please check.</string>
+    <string name="ocr_sms_match_banner">Matches %1$s SMS of %2$s (%3$s). Merge receipt with SMS entry?</string>
+    <string name="action_merge_with_sms">Merge</string>
+    <string name="action_keep_separate">Keep separate</string>
 
-    <!-- Auth (Slice 3) -->
+    <!-- Auth & account -->
+    <string name="account_title">Account &amp; Sync</string>
+    <string name="account_signed_in_as">Signed in as</string>
+    <string name="account_sync_now">Sync now</string>
     <string name="auth_action_sign_in">Sign in</string>
     <string name="auth_action_register">Create account</string>
     <string name="auth_action_sign_out">Sign out</string>
@@ -66,7 +113,7 @@
     <string name="auth_error_email_invalid">That does not look like an email address</string>
     <string name="auth_error_password_required">Enter your password</string>
 
-    <!-- Sync status chip on the dashboard (Slice 3) -->
+    <!-- Sync status chip on the dashboard -->
     <string name="sync_state_offline">Offline</string>
     <string name="sync_state_synced">Synced</string>
     <string name="sync_state_in_flight">Syncing…</string>
