@@ -5,9 +5,11 @@ import type { AuthResponse } from '../types';
 interface AuthState {
   token: string | null;
   user: AuthResponse['user'] | null;
+  pendingRecoveryCode: string | null;
   signIn: (email: string, password: string) => Promise<void>;
   register: (email: string, password: string) => Promise<void>;
   signOut: () => void;
+  dismissRecoveryCode: () => void;
 }
 
 const AuthContext = createContext<AuthState | null>(null);
@@ -31,9 +33,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   });
 
+  const [pendingRecoveryCode, setPendingRecoveryCode] = useState<string | null>(null);
+
   const persist = useCallback((res: AuthResponse) => {
     setToken(res.token);
     setUser(res.user);
+    setPendingRecoveryCode(res.recoveryCode ?? null);
     localStorage.setItem(TOKEN_KEY, res.token);
     localStorage.setItem(USER_KEY, JSON.stringify(res.user));
   }, []);
@@ -55,13 +60,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const signOut = useCallback(() => {
     setToken(null);
     setUser(null);
+    setPendingRecoveryCode(null);
     localStorage.removeItem(TOKEN_KEY);
     localStorage.removeItem(USER_KEY);
   }, []);
 
+  const dismissRecoveryCode = useCallback(() => {
+    setPendingRecoveryCode(null);
+  }, []);
+
   const value = useMemo(
-    () => ({ token, user, signIn, register, signOut }),
-    [token, user, signIn, register, signOut],
+    () => ({
+      token,
+      user,
+      pendingRecoveryCode,
+      signIn,
+      register,
+      signOut,
+      dismissRecoveryCode,
+    }),
+    [token, user, pendingRecoveryCode, signIn, register, signOut, dismissRecoveryCode],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

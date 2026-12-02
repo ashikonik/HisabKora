@@ -64,9 +64,22 @@ export const api = {
     }),
 
   resetPassword: (email: string, recoveryCode: string, newPassword: string) =>
-    request<{ ok: boolean }>('/api/v1/auth/reset-password', {
+    request<{ ok: boolean; nextRecoveryCode?: string }>('/api/v1/auth/reset-password', {
       method: 'POST',
       body: JSON.stringify({ email, recoveryCode, newPassword }),
+    }),
+
+  regenerateRecovery: (token: string) =>
+    request<{ recoveryCode: string }>('/api/v1/auth/regenerate-recovery', {
+      method: 'POST',
+      token,
+    }),
+
+  changePassword: (token: string, currentPassword: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/v1/auth/change-password', {
+      method: 'POST',
+      token,
+      body: JSON.stringify({ currentPassword, newPassword }),
     }),
 
   transactions: (token: string) =>

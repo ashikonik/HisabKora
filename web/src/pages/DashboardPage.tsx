@@ -13,6 +13,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../auth/AuthContext';
+import { AccountSecurityModal } from '../components/AccountSecurityModal';
 import { TransactionModal } from '../components/TransactionModal';
 import { api } from '../lib/api';
 import { buildTransactionsPdf } from '../lib/exportPdf';
@@ -62,8 +63,9 @@ function monthKeyOf(iso: string): string {
 }
 
 export function DashboardPage() {
-  const { user, token, signOut } = useAuth();
+  const { user, token, signOut, pendingRecoveryCode, dismissRecoveryCode } = useAuth();
   const queryClient = useQueryClient();
+  const [showSecurityModal, setShowSecurityModal] = useState(false);
 
   const [search, setSearch] = useState('');
   const [selectedMonth, setSelectedMonth] = useState<string>('ALL');
@@ -215,6 +217,13 @@ export function DashboardPage() {
           </button>
           <button
             type="button"
+            onClick={() => setShowSecurityModal(true)}
+            className="rounded-lg border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"
+          >
+            Security
+          </button>
+          <button
+            type="button"
             onClick={signOut}
             className="rounded-lg border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"
           >
@@ -224,6 +233,28 @@ export function DashboardPage() {
       </header>
 
       <section className="max-w-5xl mx-auto p-4 sm:p-6 space-y-6">
+        {pendingRecoveryCode ? (
+          <div className="rounded-xl border border-seed bg-seed-light p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-sm font-semibold text-[#00210F]">
+                Save your offline recovery code (shown once)
+              </p>
+              <p className="text-xs text-[#00210F]/80">
+                Keep this somewhere safe. You will need it to reset your password offline.
+              </p>
+              <p className="mt-1 font-mono text-sm font-bold text-[#00210F] select-all">
+                {pendingRecoveryCode}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={dismissRecoveryCode}
+              className="rounded-lg bg-seed px-3 py-1.5 text-xs font-medium text-white hover:bg-seed-dark"
+            >
+              I saved it
+            </button>
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <KpiCard label="Net Balance" value={formatMinor(netBalance)} accent="bg-seed-light text-[#00210F]" />
           <KpiCard label="Income" value={`+${formatMinor(incomeMinor)}`} accent="bg-white text-income" />
@@ -466,6 +497,10 @@ export function DashboardPage() {
             </div>
           </div>
         </div>
+      ) : null}
+
+      {showSecurityModal && token ? (
+        <AccountSecurityModal token={token} onClose={() => setShowSecurityModal(false)} />
       ) : null}
     </main>
   );

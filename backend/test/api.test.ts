@@ -628,4 +628,76 @@ describe('transactions', () => {
     });
     expect(ruleDel.statusCode).toBe(200);
   });
+
+  it('issues an offline recovery code on signup, resets password, and rotates recovery code', async () => {
+    const firstCreds = 'initial-pass-88';
+    const nextCreds = 'rotated-pass-99';
+    const reg = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email: 'recover@example.com', password: firstCreds },
+    });
+    expect(reg.statusCode).toBe(201);
+    const { token, recoveryCode } = reg.json() as { token: string; recoveryCode: string };
+    expect(recoveryCode).toMatch(/^HKRC-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/);
+
+    // Invalid recovery code returns 401
+    const badReset = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/reset-password',
+      payload: {
+        email: 'recover@example.com',
+        recoveryCode: 'HKRC-0000-0000-0000-0000',
+        newPassword: nextCreds,
+      },
+    });
+    expect(badReset.statusCode).toBe(401);
+
+    // Valid recovery code (without dashes/lowercase still works) resets password & rotates code
+    const goodReset = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/reset-password',
+      payload: {
+        email: 'recover@example.com',
+        recoveryCode: recoveryCode.toLowerCase().replace(/-/g, ''),
+        newPassword: nextCreds,
+      },
+    });
+    expect(goodReset.statusCode, goodReset.body).toBe(200);
+    const { nextRecoveryCode } = goodReset.json() as { ok: boolean; nextRecoveryCode: string };
+    expect(nextRecoveryCode).not.toBe(recoveryCode);
+
+    // Old recovery code is now invalidated
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/reset-password',
+      payload: { email: 'recover@example.com', recoveryCode, newPassword: 'another-pass-11' },
+    });
+    expect(replay.statusCode).toBe(401);
+
+    // Logging in with new password works
+    const login = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/login',
+      payload: { email: 'recover@example.com', password: nextCreds },
+    });
+    expect(login.statusCode).toBe(200);
+
+    // Regenerate recovery + change password using JWT
+    const regen = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/regenerate-recovery',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(regen.statusCode).toBe(200);
+    expect(regen.json().recoveryCode).toMatch(/^HKRC-/);
+
+    const chg = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/change-password',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { currentPassword: nextCreds, newPassword: 'final-pass-2026' },
+    });
+    expect(chg.statusCode).toBe(200);
+  });
 });

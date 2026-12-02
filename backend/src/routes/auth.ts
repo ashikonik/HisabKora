@@ -5,6 +5,8 @@ import type { Database } from '../db/index.js';
 import { users } from '../db/schema.js';
 import { hashPassword, verifyPassword } from '../security/password.js';
 
+import { generateRecoveryCode, hashRecoveryCode } from '../security/recoveryCode.js';
+
 const RegisterSchema = z.object({
   email: z.string().email().max(254).toLowerCase(),
   password: z.string().min(8).max(128),
@@ -42,11 +44,15 @@ export async function authRoutes(
     }
 
     const passwordHash = await hashPassword(body.data.password);
+    const recoveryCode = generateRecoveryCode();
+    const recoveryCodeHash = await hashRecoveryCode(recoveryCode);
+
     const [created] = await db
       .insert(users)
       .values({
         email: body.data.email,
         passwordHash,
+        recoveryCodeHash,
         ...(body.data.displayName !== undefined ? { displayName: body.data.displayName } : {}),
       })
       .returning({ id: users.id, email: users.email });
@@ -57,6 +63,7 @@ export async function authRoutes(
     return reply.code(201).send({
       token,
       user: { id: created.id, email: created.email },
+      recoveryCode,
     });
   });
 
