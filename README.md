@@ -3,129 +3,73 @@
 > "Keep the accounts / do the accounting."
 
 A personal-finance tracker that works **offline by default** on Android and optionally
-syncs to a small self-hosted backend. Receipts get OCR'd on-device; income and expenses
-are stored as signed minor units (paisa) so `SUM(amount_minor)` is the balance.
+syncs to a self-hosted Postgres/Fastify backend and React web dashboard.
 
 Originally specified as **"Taka Track"** for East West University CSE495; renamed to
-**HisabKora** for the open-source / production build. The original `.docx` specs are
-kept under `docs/` for historical reference.
+**HisabKora** for the open-source / production build. Original specs live in `docs/latest/`
+for reference.
 
-## Status
+## Implemented Epics (WBS 1.0–6.0)
 
-Thin-vertical-slice MVP, delivered and verified end-to-end locally.
+| Epic | Features Implemented |
+|------|----------------------|
+| **1.0 SMS Capture** | Dual-flavor builds: `standard` (Play-safe, zero SMS permissions) vs `sideload` (`READ_SMS` + `RECEIVE_SMS`), OTP/personal/promo filter, BD MFS (`bKash`, `Nagad`, `Rocket`, `Upay`), Bank/Card, and Utility/Telco parsers, `TxnID` deduplication, historical inbox import, and `Needs Review` queue for unparsed SMS |
+| **2.0 Receipt OCR** | CameraX capture + Gallery Photo Picker, bundled on-device ML Kit OCR (amount, merchant, date, confidence badges), saved receipt attachment preview, and automatic SMS + Receipt duplicate merge |
+| **3.0 Core Ledger & Wallets** | Room v4 offline ledger (`sums amount_minor` signed paisa), full CRUD (create/edit/delete), multi-wallet balances (`Cash`, `bKash`, `Nagad`, `Rocket`, `Upay`, `Bank Card`), search, category/account filters |
+| **4.0 Categorisation** | Automatic Bangladeshi merchant inference + user-learned `merchant_category_rules` synced across Android, Backend, and Web |
+| **5.0 Analytics & Export** | Monthly income/expense/net analytics, Compose Canvas donut & daily bar charts on Android, Recharts on Web, and zero-dependency multi-page PDF 1.4 + OpenXML `.xlsx` export/share |
+| **6.0 Sync, Recovery & Drive Backup** | Offline one-time recovery codes (`HKRC-...`) + password reset & change without external email/OTP SaaS, composite-cursor sync, Web full CRUD dashboard, and WhatsApp-style AES-256-GCM + PBKDF2 encrypted Google Drive (`appDataFolder`) + local `.hkbak` backup/restore |
 
-| Slice | Scope | State |
-|-------|-------|-------|
-| 1 | Manual entry → Room → dashboard | **verified, 19/19 tests, 17 MB APK** |
-| 2 | Receipt OCR (CameraX + ML Kit, bundled model) | not started |
-| 3 | Backend + sync (offline-first, optional) | **verified, 17/17 tests, Docker live** |
-| 4 | SMS auto-capture (sideload-only) | not started |
-| 5 | Web dashboard | **verified, built + Docker-served** |
-| 6 | Free-tier deploy (Render + Vercel + Neon) | docs only, scripts ready |
+Future scope (deferred): Budgeting alerts and Shared Expense Groups.
 
 ## Project layout
 
 ```
 HisabKora/
-├── docs/           original .docx specs + PLAN.md + deploy.md
-├── android/        Kotlin · Compose · Hilt · Room (offline-first source of truth)
+├── docs/           specs, PLAN.md, google-drive-setup.md, real-device-testing.md, deploy.md
+├── android/        Kotlin · Compose · Hilt · Room (standard & sideload flavors)
 ├── backend/        Node.js · TypeScript · Fastify · Drizzle · Postgres
 ├── web/            React · Vite · TanStack Query · Recharts · Tailwind
-├── infra/          docker-compose.yml (postgres + api + web)
-├── scripts/        install-android-toolchain.sh
-└── .agents/        harvested ECC agents + skills (local tooling)
+├── infra/          docker-compose.yml (postgres + api + web) + .env.example
+└── scripts/        toolchain setup + test-backend.mjs helper
 ```
 
-## Offline-first contract
+## Offline-first & Privacy Contract
 
-This is a hard requirement, not an aspiration.
+- **Room is the source of truth on Android.** Signing in to backend sync is optional.
+- **Zero external cloud SaaS dependencies:** self-hosted Postgres/API/Web via Docker Compose, zero email/OTP SaaS (offline `HKRC-...` recovery codes), zero external PDF/Excel/Drive SDK bloat.
+- **Play-safe separation:** `./gradlew :app:assembleStandardDebug` (and `StandardRelease`) declares **zero** SMS permissions; `./gradlew :app:assembleSideloadDebug` (and `SideloadRelease`) adds `READ_SMS`/`RECEIVE_SMS` (`com.hisabkora.app.sideload`).
+- **Google Drive backups are end-to-end encrypted on device** (PBKDF2WithHmacSHA256 + AES-256-GCM) inside the hidden `appDataFolder`, matching WhatsApp backup isolation. See [docs/google-drive-setup.md](docs/google-drive-setup.md).
 
-- The Android app **never requires an API to function**. Room is the source of truth
-  on the device; the backend exists only to mirror rows when sync is explicitly
-  enabled by the user.
-- The Android `AndroidManifest.xml` ships with **zero permissions**. Permissions
-  arrive slice-by-slice (`CAMERA` for OCR, `READ_SMS`/`RECEIVE_SMS` only on the
-  sideload-only build variant for auto-capture).
-- Even if a sync ever happens, the server cannot mint rows the device didn't see:
-  primary keys are client-generated UUIDs, so an offline-created transaction keeps
-  its identity when it finally syncs.
+## Local Quick Start
 
-## Critical constraint — SMS auto-capture
+### 1. Environment & Docker Stack (`postgres` + `api` + `web`)
 
-Google Play restricts `READ_SMS` and `RECEIVE_SMS` to apps whose core purpose is SMS
-handling. HisabKora's core purpose is personal-finance tracking, so:
-
-- **SMS auto-capture ships as a sideload-only build variant**, distributed via
-  GitHub Releases.
-- **The Play Store build relies on receipt OCR + manual entry only** — the app is
-  fully functional without SMS permissions.
-
-See `docs/PLAN.md` § "Critical Constraint" for the full rationale.
-
-## Local quick start
-
-### Backend (postgres + api + web)
+Copy `infra/.env.example` to `infra/.env` (or generate random credentials with `openssl rand -hex 24`) and start all services:
 
 ```sh
-cd infra
-docker compose up -d --build    # postgres :55432, api :3000, web :8080
-curl http://127.0.0.1:3000/api/v1/health   # → {"status":"ok",...}
-xdg-open http://127.0.0.1:8080             # the dashboard
+docker compose -f infra/docker-compose.yml up -d --build
+curl http://127.0.0.1:3000/api/v1/health
+xdg-open http://127.0.0.1:8080
 ```
 
-Override the host DB / web ports via `HOST_PG_PORT=5432` and `HOST_WEB_PORT=80` if
-your dev box has nothing else on those ports.
+### 2. Tests (Backend + Web)
 
-### Android (after `bash scripts/install-android-toolchain.sh`)
+```sh
+npm --prefix backend run typecheck && npm --prefix backend run lint
+node scripts/test-backend.mjs
+npm --prefix web run typecheck && npm --prefix web run test && npm --prefix web run build
+```
+
+### 3. Android Flavors & Release APKs
 
 ```sh
 cd android
-./gradlew :app:assembleDebug :app:testDebugUnitTest
-# APK lands at app/build/outputs/apk/debug/app-debug.apk
+./gradlew :app:testStandardDebugUnitTest :app:testSideloadDebugUnitTest --offline --no-daemon --max-workers=1
+./gradlew :app:assembleStandardDebug :app:assembleSideloadDebug --offline --no-daemon --max-workers=1
+./gradlew :app:assembleStandardRelease :app:assembleSideloadRelease --offline --no-daemon --max-workers=1
 ```
 
-Install + launch on a connected device or running emulator:
+Signed release builds read keystore settings from gitignored `android/local.properties` (`hisabkora.storeFile`, `hisabkora.storePassword`, `hisabkora.keyAlias`, `hisabkora.keyPassword`, `hisabkora.googleDriveClientId`).
 
-```sh
-adb install -r app/build/outputs/apk/debug/app-debug.apk
-adb shell am start -n com.hisabkora.app.debug/com.hisabkora.app.MainActivity
-```
-
-The debug build's package is `com.hisabkora.app.debug` (the `applicationIdSuffix`
-below is `.debug`). Once sync ships, the emulator reaches the host backend at
-`http://10.0.2.2:3000`; a real device on the same Wi-Fi can be pointed at the host's
-LAN IP via a debug-only override.
-
-### Run the backend in dev mode (no Docker)
-
-```sh
-cd backend
-npm install
-DATABASE_URL=postgres://hisabkora:hisabkora@127.0.0.1:55432/hisabkora \
-JWT_SECRET=local-dev-secret-must-be-16-chars-or-more \
-npm run dev   # tsx watch, log-level info, pino-pretty in non-prod
-```
-
-## Verification snapshot (most recent local re-run)
-
-| What | Command | Result |
-|------|---------|--------|
-| Android build + tests | `cd android && ./gradlew :app:clean :app:assembleDebug :app:testDebugUnitTest` | BUILD SUCCESSFUL, 19 tests / 0 failures, 17 MB APK |
-| Backend typecheck | `cd backend && npm run typecheck` | exit 0 |
-| Backend lint | `cd backend && npm run lint` | exit 0 (max-warnings=0) |
-| Backend build | `cd backend && npm run build` | exit 0 |
-| Backend unit + integration tests | `cd backend && npm test` | 17/17 passing (postgres-backed) |
-| Docker stack | `cd infra && docker compose up -d --build` | 3/3 containers healthy, `/api/v1/health` → 200 |
-| API smoke (register + login) | curl POST `/api/v1/auth/{register,login}` | 201 + 200 with JWT |
-| Web build | `cd web && npm run build` | exit 0, code-split into 47 kB app + 373 kB recharts chunk |
-| Web unit tests | `cd web && npm test` | 4/4 passing |
-| End-to-end (emulator or real device) | `adb install` + `adb shell am start ...` | **unverified locally** (no device or AVD connected on this host) |
-
-### Cloud-only checks (Render / Vercel / Neon)
-
-Not exercised locally. Cloud deploys will follow the steps in `docs/deploy.md` once a
-real account is in play.
-
-## License
-
-TBD.
+For real-device Pixel / ADB installation (`adb reverse tcp:3000 tcp:3000`), see [docs/real-device-testing.md](docs/real-device-testing.md).
