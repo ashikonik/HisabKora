@@ -1,11 +1,10 @@
-/**
- * Thin fetch wrapper around the HisabKora API.
- *
- * The base URL comes from `VITE_API_URL`, defaulting to the local Docker
- * stack at localhost:3000. Requests are unauthenticated by default and
- * carry a bearer token when one is provided.
- */
-import type { AuthResponse, TransactionsResponse } from '../types';
+import type {
+  ApiTransaction,
+  AuthResponse,
+  CreateTransactionInput,
+  TransactionsResponse,
+  UpdateTransactionInput,
+} from '../types';
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 'http://localhost:3000';
 
@@ -37,10 +36,11 @@ async function request<T>(
   if (!res.ok) {
     let message = `${res.status} ${res.statusText}`;
     try {
-      const body = (await res.json()) as { error?: string };
-      if (body.error) message = body.error;
+      const body = (await res.json()) as { error?: string; message?: string };
+      if (body.message) message = body.message;
+      else if (body.error) message = body.error;
     } catch {
-      /* non-JSON error body — keep the status line */
+      /* keep HTTP status message */
     }
     throw new ApiError(message, res.status);
   }
@@ -51,10 +51,10 @@ async function request<T>(
 export const api = {
   health: () => request<{ status: string; time: string }>('/api/v1/health'),
 
-  register: (email: string, password: string) =>
+  register: (email: string, password: string, displayName?: string) =>
     request<AuthResponse>('/api/v1/auth/register', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, ...(displayName ? { displayName } : {}) }),
     }),
 
   login: (email: string, password: string) =>
@@ -63,6 +63,32 @@ export const api = {
       body: JSON.stringify({ email, password }),
     }),
 
+  resetPassword: (email: string, recoveryCode: string, newPassword: string) =>
+    request<{ ok: boolean }>('/api/v1/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify({ email, recoveryCode, newPassword }),
+    }),
+
   transactions: (token: string) =>
-    request<TransactionsResponse>('/api/v1/transactions', { token }),
+    request<TransactionsResponse>('/api/v1/transactions?limit=500', { token }),
+
+  createTransaction: (token: string, input: CreateTransactionInput) =>
+    request<{ transaction: ApiTransaction }>('/api/v1/transactions', {
+      method: 'POST',
+      token,
+      body: JSON.stringify(input),
+    }),
+
+  updateTransaction: (token: string, id: string, input: UpdateTransactionInput) =>
+    request<{ transaction: ApiTransaction }>(`/api/v1/transactions/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      token,
+      body: JSON.stringify(input),
+    }),
+
+  deleteTransaction: (token: string, id: string) =>
+    request<{ deleted: boolean; id: string }>(`/api/v1/transactions/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      token,
+    }),
 };
