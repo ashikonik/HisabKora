@@ -148,7 +148,7 @@ class MigrationTest {
         seedV1Database(rows)
 
         val db = openAtV2()
-        val all = db.transactionDao().observeAll().first()
+        val all = db.transactionDao().getAll()
 
         assertEquals(5, all.size)
         assertTrue(all.all { it.source == "MANUAL" })
@@ -191,7 +191,7 @@ class MigrationTest {
             ),
         )
 
-        val written = db.transactionDao().observeAll().first()
+        val written = db.transactionDao().getAll()
             .single { it.merchant == "Written post-upgrade" }
         assertEquals("MANUAL", written.source)
 
@@ -199,13 +199,16 @@ class MigrationTest {
     }
 
     // ─────────────────────────────────────────────────────────────────────────
-    // v2 → v3 — add the per-row sync_state table.
+    // v2 → v3 — add the per-row sync_state table, and backfill a PENDING
+    // row for every transaction that already existed.
     //
-    // The Slice 3 plan calls for the migration to be empty for existing
-    // transactions: the repository fills in sync_state rows on first write
-    // post-upgrade, lazily. So the migrations to assert are narrow:
+    // The backfill is the load-bearing part. A user who upgrades with 40
+    // transactions and no sync_state rows has a ledger that will never
+    // sync, silently and forever: the worker only pushes rows that have
+    // a sync marker, and nothing else would ever create one for those
+    // rows. So the migration asserts:
     //   (a) the new table exists and is queryable,
-    //   (b) it starts empty after the upgrade,
+    //   (b) every pre-existing transaction gets a PENDING marker,
     //   (c) the transactions table is untouched,
     //   (d) the SyncStateDao can insert and read from it.
     // ─────────────────────────────────────────────────────────────────────────
@@ -277,19 +280,61 @@ class MigrationTest {
     )
 
     @Test
-    fun `v2 to v3 upgrade creates the sync_state table and leaves it empty`() = runTest {
+    fun `v2 to v3 upgrade creates the sync_state table and backfills every row as PENDING`() = runTest {
         seedV2Database(listOf(V2Row(merchant = "Pre-existing", amountMinor = -100L)))
 
         val db = openAtV2()  // opens at v3 because the latest version is 3
 
         // Existing rows intact.
-        val all = db.transactionDao().observeAll().first()
+        val all = db.transactionDao().getAll()
         assertEquals(1, all.size)
         assertEquals("Pre-existing", all.single().merchant)
 
-        // sync_state starts empty by design — the repository lazily fills it in
-        // for each row when a sync first runs.
-        assertEquals(0, db.syncStateDao().pushTargets().size)
+        // The pre-existing transaction must be queued for sync. Without this
+        // marker it would sit in the ledger forever and never reach the
+        // server, with nothing to say so.
+        val targets = db.syncStateDao().pushTargets()
+        assertEquals(1, targets.size)
+        assertEquals(all.single().id, targets.single().transactionId)
+        assertEquals("PENDING", targets.single().status)
+
+        db.close()
+    }
+
+    @Test
+    fun `v2 to v3 upgrade backfills one marker per row, not just the first`() = runTest {
+        val rows = (1..3).map { V2Row(merchant = "Row $it", amountMinor = -100L * it) }
+        seedV2Database(rows)
+
+        val db = openAtV2()
+
+        val targets = db.syncStateDao().pushTargets()
+        assertEquals(3, targets.size)
+        assertEquals(
+            rows.map { it.id }.toSet(),
+            targets.map { it.transactionId }.toSet(),
+        )
+        assertTrue(targets.all { it.status == "PENDING" })
+
+        db.close()
+    }
+
+    @Test
+    fun `v2 to v3 backfill leaves the transactions table untouched`() = runTest {
+        seedV2Database(
+            listOf(
+                V2Row(merchant = "Salary", kind = "INCOME", amountMinor = 50_000L),
+                V2Row(merchant = "Tea", kind = "EXPENSE", amountMinor = -250L),
+            )
+        )
+
+        val db = openAtV2()
+
+        // The backfill adds markers; it must not rewrite a single ledger row.
+        val all = db.transactionDao().getAll().sortedBy { it.merchant }
+        assertEquals(listOf("Salary", "Tea"), all.map { it.merchant })
+        assertEquals(listOf(50_000L, -250L), all.map { it.amountMinor })
+        assertEquals(2, db.syncStateDao().pushTargets().size)
 
         db.close()
     }
@@ -307,13 +352,16 @@ class MigrationTest {
         // Balance: 50000 − 250 = 49750 — must survive the migration intact.
         assertEquals(49_750L, db.transactionDao().observeBalanceMinor().first())
 
-        // SyncStateDao must work against the migrated table.
+        // The two pre-existing rows are backfilled as PENDING...
+        assertEquals(2, db.syncStateDao().pushTargets().size)
+
+        // ...and SyncStateDao must work against the migrated table.
         val id = UUID.randomUUID().toString()
         db.syncStateDao().upsert(
             SyncStateEntity(transactionId = id, status = "PENDING")
         )
-        assertEquals(1, db.syncStateDao().pushTargets().size)
-        assertEquals(id, db.syncStateDao().pushTargets().single().transactionId)
+        assertEquals(3, db.syncStateDao().pushTargets().size)
+        assertTrue(db.syncStateDao().pushTargets().any { it.transactionId == id })
 
         db.close()
     }
@@ -328,7 +376,7 @@ class MigrationTest {
         )
 
         val db = openAtV2()
-        val rows = db.transactionDao().observeAll().first()
+        val rows = db.transactionDao().getAll()
             .sortedBy { it.merchant }
         assertEquals(listOf("OCR", "MANUAL"), rows.map { it.source })
 

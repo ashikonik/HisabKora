@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.ocr.ReceiptParser
 import com.hisabkora.app.domain.repo.TransactionRepository
+import com.hisabkora.app.sync.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,7 @@ class OcrReviewViewModel @Inject constructor(
     private val repo: TransactionRepository,
     private val parser: ReceiptParser,
     private val clock: Clock,
+    private val syncScheduler: SyncScheduler,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(OcrUiState())
@@ -149,7 +151,12 @@ class OcrReviewViewModel @Inject constructor(
                     onFailure = { current.copy(isSaving = false, errors = OcrUiState.Errors.of(OcrUiState.Errors.SAVE_FAILED)) },
                 )
             }
-            result.onSuccess { _events.value = OcrEvent.Saved }
+            result.onSuccess {
+                // Same contract as the manual-entry screen: the row is
+                // local and PENDING, so ask the worker to push it.
+                syncScheduler.enqueueNow()
+                _events.value = OcrEvent.Saved
+            }
         }
     }
 

@@ -1,6 +1,7 @@
 package com.hisabkora.app.data.mapper
 
-import com.hisabkora.app.data.api.dto.ChangeDto
+import com.hisabkora.app.data.api.dto.SyncChange
+import com.hisabkora.app.data.api.dto.TransactionDto
 import com.hisabkora.app.data.db.TransactionEntity
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
@@ -55,26 +56,25 @@ data class TransactionDelta(
 
 /**
  * Local-domain → wire. Drops [TransactionEntity.source] (the server
- * has its own audit field), strips the sign from
- * [TransactionEntity.amountMinor] (the wire uses absolute + kind),
- * and stamps a placeholder `updatedAt` — the server replaces it with
- * its own clock.
+ * has its own audit field) and keeps the signed amount — the local
+ * fixed-point integer and the wire both use signed minor units.
  *
- * `kind` is a `String` because the wire enum has only INCOME/EXPENSE.
- * Storing it as a string avoids a per-row allocation.
+ * `updatedAt` is the client's write time. The server uses it for
+ * last-write-wins conflict detection, so stamping it at push time is the
+ * best information an offline-first client has without a per-row
+ * modification timestamp.
  */
 internal fun TransactionDelta.toWire(
     now: Instant,
-): ChangeDto = ChangeDto(
+): SyncChange = SyncChange.Upsert(
     id = entity.id,
     kind = entity.kind,
-    amountMinor = kotlin.math.abs(entity.amountMinor),
+    amountMinor = entity.amountMinor,
     currency = entity.currency,
     merchant = entity.merchant,
     note = entity.note,
     occurredAt = Instant.ofEpochMilli(entity.occurredAtMillis).toString(),
     updatedAt = now.toString(),
-    deleted = (kind == TransactionDelta.DeltaKind.Tombstone).takeIf { it },
 )
 
 /**
@@ -86,7 +86,7 @@ internal fun TransactionDelta.toWire(
  * local default. Rows the device itself originated keep their `source`
  * because we never re-fetch them — only pull from server.
  */
-internal fun ChangeDto.toEntityOrNull(): TransactionEntity? = when (deleted) {
+internal fun TransactionDto.toEntityOrNull(): TransactionEntity? = when (deleted) {
     true -> null
     else -> TransactionEntity(
         id = id,
@@ -107,11 +107,19 @@ private fun parseKindOrDefault(raw: String): String =
         .getOrDefault(TransactionKind.EXPENSE)
         .name
 
-/** Mirror the toDomain sign rule: INCOME positive, EXPENSE negative. */
-private fun signedAmount(absMinor: Long, rawKind: String): Long {
+/**
+ * Normalize the wire value to the local sign invariant. The current wire
+ * is already signed, but normalizing also repairs rows written by the
+ * legacy absolute-amount client during a pull.
+ */
+private fun signedAmount(wireMinor: Long, rawKind: String): Long {
     val kind = runCatching { TransactionKind.valueOf(rawKind) }
         .getOrDefault(TransactionKind.EXPENSE)
-    return if (kind == TransactionKind.INCOME) kotlin.math.abs(absMinor) else -kotlin.math.abs(absMinor)
+    return if (kind == TransactionKind.INCOME) {
+        kotlin.math.abs(wireMinor)
+    } else {
+        -kotlin.math.abs(wireMinor)
+    }
 }
 
 /**

@@ -21,6 +21,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +37,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.repo.AuthState
+import com.hisabkora.app.domain.sync.Connectivity
+import com.hisabkora.app.domain.sync.SyncState
 import com.hisabkora.app.presentation.theme.ExpenseRed
 import com.hisabkora.app.presentation.theme.HisabKoraTheme
 import com.hisabkora.app.presentation.theme.IncomeGreen
@@ -49,6 +53,8 @@ import java.util.UUID
 fun DashboardScreen(
     onAddClick: () -> Unit,
     onScanClick: () -> Unit,
+    onAccountClick: () -> Unit,
+    onSyncTap: () -> Unit,
     modifier: Modifier = Modifier,
     viewModel: DashboardViewModel = hiltViewModel(),
 ) {
@@ -58,6 +64,8 @@ fun DashboardScreen(
         state = state,
         onAddClick = onAddClick,
         onScanClick = onScanClick,
+        onAccountClick = onAccountClick,
+        onSyncTap = onSyncTap,
         modifier = modifier,
     )
 }
@@ -68,6 +76,8 @@ fun DashboardContent(
     state: DashboardUiState,
     onAddClick: () -> Unit,
     onScanClick: () -> Unit,
+    onAccountClick: () -> Unit,
+    onSyncTap: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -75,6 +85,19 @@ fun DashboardContent(
         topBar = {
             TopAppBar(
                 title = { Text(stringResource(R.string.dashboard_title)) },
+                actions = {
+                    // The account is the only way in and out of sync, so
+                    // it belongs on the bar the user is already looking
+                    // at — not buried in a settings screen.
+                    TextButton(onClick = onAccountClick) {
+                        Text(
+                            when (val auth = state.authState) {
+                                is AuthState.SignedIn -> auth.email
+                                AuthState.SignedOut -> stringResource(R.string.auth_action_sign_in)
+                            },
+                        )
+                    }
+                },
             )
         },
         floatingActionButton = {
@@ -102,6 +125,16 @@ fun DashboardContent(
                 .padding(padding),
         ) {
             BalanceCard(balanceMinor = state.balanceMinor)
+
+            // The chip is the app's only sync affordance. "Tap to retry"
+            // is a promise, so it is tappable — and tapping it is the
+            // manual nudge the periodic worker cannot give.
+            state.syncState?.let { sync ->
+                SyncChip(
+                    syncState = sync,
+                    onTap = onSyncTap,
+                )
+            }
 
             if (state.transactions.isEmpty()) {
                 if (state.isLoading) {
@@ -211,6 +244,50 @@ private fun TransactionRow(
 }
 
 @Composable
+private fun SyncChip(
+    syncState: SyncState,
+    onTap: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    // Priority order matters: a failure is more urgent than a pending
+    // row, and a pending row is more urgent than connectivity. Saying
+    // "Offline" while a push has actually failed would hide the one
+    // state the user can act on.
+    val (label, isError) = when {
+        syncState.failed > 0 -> stringResource(R.string.sync_state_failed) to true
+        syncState.inFlight -> stringResource(R.string.sync_state_in_flight) to false
+        syncState.pending > 0 -> stringResource(R.string.sync_state_pending, syncState.pending) to false
+        syncState.connectivity == Connectivity.OFFLINE -> stringResource(R.string.sync_state_offline) to false
+        else -> stringResource(R.string.sync_state_synced) to false
+    }
+
+    Card(
+        onClick = onTap,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (isError) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        ),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (isError) {
+                MaterialTheme.colorScheme.onErrorContainer
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+        )
+    }
+}
+
+@Composable
 private fun EmptyState(
     message: String,
     modifier: Modifier = Modifier,
@@ -257,6 +334,8 @@ private fun DashboardPreview() {
             ),
             onAddClick = {},
             onScanClick = {},
+            onAccountClick = {},
+            onSyncTap = {},
         )
     }
 }

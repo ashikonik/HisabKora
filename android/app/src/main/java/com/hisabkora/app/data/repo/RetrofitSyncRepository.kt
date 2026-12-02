@@ -1,60 +1,406 @@
 package com.hisabkora.app.data.repo
 
-import com.hisabkora.app.data.auth.AuthTokenStore
+import com.hisabkora.app.data.api.HisabKoraApi
+import com.hisabkora.app.data.api.dto.ErrorEnvelope
+import com.hisabkora.app.data.api.dto.LoginRequest
+import com.hisabkora.app.data.api.dto.RegisterRequest
+import com.hisabkora.app.data.api.dto.SyncChange
+import com.hisabkora.app.data.api.dto.SyncRequest
+import com.hisabkora.app.data.api.dto.SyncResponse
+import com.hisabkora.app.data.api.dto.TransactionDto
+import com.hisabkora.app.data.auth.AuthTokenRepository
+import com.hisabkora.app.data.db.SyncStateDao
+import com.hisabkora.app.data.db.SyncStateEntity
+import com.hisabkora.app.data.db.TransactionDao
+import com.hisabkora.app.data.mapper.TransactionDelta
+import com.hisabkora.app.data.mapper.toEntityOrNull
+import com.hisabkora.app.data.mapper.toWire
 import com.hisabkora.app.domain.repo.AuthState
 import com.hisabkora.app.domain.repo.SyncError
 import com.hisabkora.app.domain.repo.SyncRepository
 import com.hisabkora.app.domain.sync.Connectivity
 import com.hisabkora.app.domain.sync.SyncState
+import com.hisabkora.app.domain.sync.SyncStatus
+import com.hisabkora.app.sync.SyncAnchorRepository
+import com.hisabkora.app.sync.SyncCursor
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.json.Json
+import retrofit2.Response
+import java.io.IOException
+import java.util.concurrent.CancellationException
+import java.time.Clock
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Implementation of [SyncRepository] backed by the HisabKora backend.
+ * Network-backed implementation of [SyncRepository] plus the single
+ * round-trip [performSync] used by `SyncWorker`.
  *
- * Commit 1 of Slice 3 ships a *stub*: it honours the contract but makes
- * no HTTP calls. Slice 3 commits 2 and 4 fill in the Retrofit method
- * bodies, the DTO mapping, and the worker orchestration. Until then:
+ * Sign-in is fully optional — an unsigned-in device never reaches the
+ * network. [register] and [login] are the only two calls that establish
+ * a token; everything else short-circuits when [AuthTokenStore] has none.
  *
- *   - [register] / [login] / [signOut] return `SyncError.NetworkUnreachable`.
- *   - [observeAuthState] reflects whatever the on-disk token says (so
- *     later commits can flip it without changing the consumers), but
- *     never transitions.
- *   - [observeSyncState] emits an empty offline `SyncState` once.
- *
- * Existing Slice 1/2 behaviour is unchanged — there is still no network
- * access for an unauthenticated user, and no token is ever written.
+ * Error mapping is deliberately total: every non-2xx response and
+ * every IOException resolves to a typed [SyncError] rather than a
+ * bare `Throwable`, so the auth screen can say "Wrong password" instead
+ * of "Something went wrong" and the worker can distinguish a retryable
+ * 5xx from a terminal 401.
  */
 @Singleton
 class RetrofitSyncRepository @Inject constructor(
-    private val tokens: AuthTokenStore,
+    private val api: HisabKoraApi,
+    private val tokens: AuthTokenRepository,
+    private val transactionDao: TransactionDao,
+    private val syncStateDao: SyncStateDao,
+    private val anchors: SyncAnchorRepository,
+    private val io: CoroutineDispatcher,
+    private val clock: Clock,
+    private val errorJson: Json,
 ) : SyncRepository {
 
-    override suspend fun register(email: String, password: String, displayName: String?): Result<Unit> =
-        Result.failure(SyncError.NetworkUnreachable())
+    /**
+     * Whether a round-trip is running right now. The dashboard's chip
+     * shows "Syncing…" from this — it is the repository's own knowledge
+     * that the mutex is held, not a per-row status.
+     */
+    private val inFlight = MutableStateFlow(false)
 
-    override suspend fun login(email: String, password: String): Result<Unit> =
-        Result.failure(SyncError.NetworkUnreachable())
+    // ── auth ──────────────────────────────────────────────────────────────────
 
-    override suspend fun signOut(): Result<Unit> {
+    override suspend fun register(
+        email: String,
+        password: String,
+        displayName: String?,
+    ): Result<Unit> = callAuth {
+        api.register(
+            RegisterRequest(
+                email = email.trim().lowercase(),
+                password = password,
+                displayName = displayName?.trim()?.takeIf { it.isNotEmpty() },
+            )
+        )
+    }.map { (token, user) -> tokens.set(token, user.id, user.email) }
+
+    override suspend fun login(email: String, password: String): Result<Unit> = callAuth {
+        api.login(LoginRequest(email = email.trim().lowercase(), password = password))
+    }.map { (token, user) -> tokens.set(token, user.id, user.email) }
+
+    override suspend fun signOut(): Result<Unit> = withContext(io) {
         tokens.clear()
-        return Result.success(Unit)
+        anchors.clear()
+        // The backlog belongs to the account that created it. Leaving
+        // the markers in place would push one user's transactions
+        // under the next user's token — a data leak across accounts.
+        // The transactions themselves stay in the local ledger; only
+        // the "this needs pushing" markers go away.
+        syncStateDao.deleteAll()
+        Result.success(Unit)
     }
 
-    override fun observeAuthState(): Flow<AuthState> {
-        val token = tokens.getToken()
-        val userId = tokens.getUserId()
-        val email = tokens.getEmail()
-        return if (token != null && userId != null && email != null) {
-            MutableStateFlow<AuthState>(AuthState.SignedIn(userId, email)).asStateFlow()
-        } else {
-            MutableStateFlow<AuthState>(AuthState.SignedOut).asStateFlow()
+    /**
+     * A live signal, not a one-shot.
+     *
+     * The sync coordinator has to know when the user signs in so it can
+     * start a sync, and when the session ends so it can stop; a flow
+     * that emitted once and completed would answer neither.
+     */
+    override fun observeAuthState(): Flow<AuthState> =
+        tokens.observeCredentials().map { credentials ->
+            if (credentials == null) {
+                AuthState.SignedOut
+            } else {
+                AuthState.SignedIn(credentials.userId, credentials.email)
+            }
+        }.distinctUntilChanged()
+
+    override fun observeSyncState(): Flow<SyncState> =
+        combine(
+            syncStateDao.observeStatusCounts(),
+            anchors.observeLastSyncedAt(),
+            inFlight,
+        ) { counts, lastAnchor, running ->
+            val byStatus = counts.associate { it.status to it.n }
+            SyncState(
+                pending = byStatus[SyncStatus.PENDING.name] ?: 0,
+                failed = byStatus[SyncStatus.FAILED.name] ?: 0,
+                inFlight = running,
+                // Connectivity is optimistic: until the worker's first
+                // tick records a success we report OFFLINE. The chip
+                // goes green on the first anchor write, not before.
+                connectivity = if (lastAnchor != null) Connectivity.ONLINE else Connectivity.OFFLINE,
+                lastSyncedAtMillis = lastAnchor?.toEpochMilli(),
+            )
+        }
+
+    // ── the round-trip the worker drives ──────────────────────────────────────
+
+    /**
+     * Serializes one-shot and periodic workers; WorkManager uses separate
+     * unique work names, so without this two runs can push and apply the
+     * same rows concurrently.
+     */
+    private val syncMutex = Mutex()
+
+    /**
+     * One push-and-pull in a single `POST /sync`. Returns `success` even
+     * when the device is unsigned-in (the periodic worker fires for every
+     * device; signed-in is what makes it do useful work).
+     */
+    suspend fun performSync(): Result<Unit> = syncMutex.withLock {
+        withContext(io) {
+            val token = tokens.getToken()
+            if (token == null) {
+                return@withContext Result.success(Unit)
+            }
+            // Only now is a round-trip actually happening. The chip
+            // shows "Syncing…" from here until the response lands.
+            inFlight.value = true
+            try {
+                performRoundTrip(token)
+            } finally {
+                inFlight.value = false
+            }
         }
     }
 
-    override fun observeSyncState(): Flow<SyncState> =
-        MutableStateFlow(SyncState(connectivity = Connectivity.OFFLINE)).asStateFlow()
+    /**
+     * The body of a round-trip, with the token already established.
+     *
+     * Split out of [performSync] so the in-flight flag has exactly one
+     * place to be set and cleared — the `finally` in the caller.
+     */
+    private suspend fun performRoundTrip(token: String): Result<Unit> {
+            val cursor = try {
+                anchors.read()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                null
+            }
+            val now = clock.instant()
+            val targets = syncStateDao.pushTargets()
+            val changes = pushTargetsAsChanges(targets, now)
+
+            val response = try {
+                api.sync(
+                    SyncRequest(
+                        since = cursor?.updatedAt?.toString(),
+                        sinceId = cursor?.id,
+                        changes = changes,
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val error = e.toSyncError()
+                failTargets(targets, error)
+                return Result.failure(error)
+            }
+
+            if (!response.isSuccessful) {
+                val error = response.toSyncError()
+                failTargets(targets, error)
+                // A 401 means the token is dead — expired, revoked, or
+                // minted by a different server. Retrying with it is
+                // doomed, so drop it: the auth state flips to SignedOut
+                // and the coordinator cancels the periodic worker. The
+                // local ledger is untouched; the rows go back to
+                // PENDING once the user signs in again.
+                if (error is SyncError.InvalidCredentials) {
+                    tokens.clear()
+                }
+                return Result.failure(error)
+            }
+            val body = response.body()
+                ?: run {
+                    val error = SyncError.ServerError(
+                        response.code(),
+                        IllegalStateException("empty sync body"),
+                    )
+                    failTargets(targets, error)
+                    return Result.failure(error)
+                }
+
+            try {
+                applyResponse(body)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                val error = e.toSyncError()
+                failTargets(targets, error)
+                return Result.failure(error)
+            }
+
+            try {
+                anchors.write(
+                    SyncCursor(
+                        updatedAt = Instant.parse(body.serverTime),
+                        id = body.serverId,
+                    )
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // A cursor write failure only causes a re-pull next time.
+            }
+
+            return Result.success(Unit)
+    }
+
+    private suspend fun pushTargetsAsChanges(
+        targets: List<SyncStateEntity>,
+        now: Instant,
+    ): List<SyncChange> = targets.mapNotNull { state ->
+        val entity = transactionDao.getById(state.transactionId)
+        if (entity != null) {
+            TransactionDelta(entity, TransactionDelta.DeltaKind.Push).toWire(now)
+        } else {
+            // The local row is already gone. The backend soft-deletes by
+            // id, so a tombstone needs no fabricated transaction body.
+            SyncChange.Tombstone(
+                id = state.transactionId,
+                updatedAt = now.toString(),
+            )
+        }
+    }
+
+    /**
+     * A failed round-trip must leave an inspectable state. Otherwise the
+     * dashboard chip counts the row as merely pending forever and the user
+     * has no signal that the server rejected or never received it.
+     */
+    private suspend fun failTargets(
+        targets: List<SyncStateEntity>,
+        error: SyncError,
+    ) {
+        if (targets.isEmpty()) return
+        val attemptedAt = clock.instant().toEpochMilli()
+        syncStateDao.upsertAll(
+            targets.map {
+                SyncStateEntity(
+                    transactionId = it.transactionId,
+                    status = SyncStatus.FAILED.name,
+                    lastAttemptAtMillis = attemptedAt,
+                    lastError = error.userMessage,
+                )
+            }
+        )
+    }
+
+    private suspend fun applyResponse(body: SyncResponse) {
+        val authoritative = (body.applied + body.conflicts.map { it.id }).toSet()
+        body.transactions.forEach { dto ->
+            applyDtosSingle(dto, authoritative = dto.id in authoritative)
+        }
+        // Applied = the server confirmed it has our change. A row in
+        // sync_state with status SYNCED is functionally the same as no
+        // row at all (pushTargets() filters SYNCED out), so we delete
+        // the row instead of upserting it. Keeping it would mean the
+        // dashboard chip reports "1 to sync" forever after a successful
+        // round-trip.
+        if (body.applied.isNotEmpty()) {
+            syncStateDao.deleteByIds(body.applied)
+        }
+        // A conflict is resolved by the server copy in `body.transactions`.
+        // Keep the reason for observability, but mark it SYNCED so the next
+        // tick does not push the same stale local edit forever.
+        val conflictUpdates = body.conflicts.map {
+            SyncStateEntity(
+                transactionId = it.id,
+                status = SyncStatus.SYNCED.name,
+                lastAttemptAtMillis = clock.instant().toEpochMilli(),
+                lastError = it.reason,
+            )
+        }
+        if (conflictUpdates.isNotEmpty()) syncStateDao.upsertAll(conflictUpdates)
+    }
+
+    private suspend fun applyDtosSingle(
+        dto: TransactionDto,
+        authoritative: Boolean,
+    ) {
+        // A merely pulled row must not clobber a local PENDING/FAILED edit
+        // that has not been acknowledged yet. Applied and conflict rows are
+        // authoritative because the server has already decided the winner.
+        if (!authoritative) {
+            val local = syncStateDao.getById(dto.id)
+            if (local?.status == SyncStatus.PENDING.name ||
+                local?.status == SyncStatus.FAILED.name
+            ) {
+                return
+            }
+        }
+
+        // A null result is a tombstone; apply as a local delete and
+        // drop the sync_state row so it doesn't loop forever.
+        val entity = dto.toEntityOrNull()
+        if (entity == null) {
+            transactionDao.deleteById(dto.id)
+            syncStateDao.deleteById(dto.id)
+        } else {
+            transactionDao.upsert(entity)
+            syncStateDao.deleteById(entity.id)
+        }
+    }
+
+    // ── helpers ───────────────────────────────────────────────────────────────
+
+    /** Runs an auth API call, folding every failure mode into [SyncError]. */
+    private suspend fun callAuth(
+        apiCall: suspend () -> Response<com.hisabkora.app.data.api.dto.AuthResponse>,
+    ): Result<Pair<String, com.hisabkora.app.data.api.dto.UserDto>> = try {
+        val response = apiCall()
+        if (response.isSuccessful) {
+            val body = response.body()
+            if (body == null) {
+                Result.failure(SyncError.Unknown(IllegalStateException("empty auth body")))
+            } else {
+                Result.success(body.token to body.user)
+            }
+        } else {
+            Result.failure(response.toSyncError())
+        }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: IOException) {
+        Result.failure(SyncError.NetworkUnreachable(e))
+    } catch (e: Exception) {
+        Result.failure(SyncError.Unknown(e))
+    }
+
+    /**
+     * Maps a non-2xx response onto the typed error. The backend's codes
+     * come from the routes under `backend/src/routes/`; anything
+     * unrecognised falls back to `Unknown` so a future server code
+     * doesn't crash an older client.
+     */
+    private fun Response<*>.toSyncError(): SyncError {
+        val envelope = runCatching {
+            errorBody()?.string()?.let { body ->
+                errorJson.decodeFromString(ErrorEnvelope.serializer(), body)
+            }
+        }.getOrNull()
+        return when (code()) {
+            401 -> SyncError.InvalidCredentials()
+            409 -> SyncError.EmailTaken()
+            400 -> SyncError.InvalidRequest(envelope?.issues ?: emptyList())
+            in 500..599 -> SyncError.ServerError(code())
+            else -> SyncError.Unknown()
+        }
+    }
+
+    private fun Throwable.toSyncError(): SyncError = when (this) {
+        is IOException -> SyncError.NetworkUnreachable(this)
+        is SyncError -> this
+        else -> SyncError.Unknown(this)
+    }
 }

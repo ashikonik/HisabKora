@@ -4,6 +4,7 @@ import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.repo.TransactionRepository
+import com.hisabkora.app.sync.FakeSyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,7 @@ import java.util.UUID
 class EntryViewModelTest {
 
     private lateinit var repo: FakeTransactionRepository
+    private lateinit var scheduler: FakeSyncScheduler
     private lateinit var viewModel: EntryViewModel
     private val testDispatcher: TestDispatcher = StandardTestDispatcher()
     private val fixedInstant = Instant.parse("2026-10-21T12:00:00Z")
@@ -42,7 +44,8 @@ class EntryViewModelTest {
         // only under advanceUntilIdle().
         Dispatchers.setMain(testDispatcher)
         repo = FakeTransactionRepository()
-        viewModel = EntryViewModel(repo, fixedClock)
+        scheduler = FakeSyncScheduler()
+        viewModel = EntryViewModel(repo, fixedClock, scheduler)
     }
 
     @After
@@ -101,6 +104,30 @@ class EntryViewModelTest {
         assertEquals("Salary", call?.merchant)
         assertEquals(fixedInstant, call?.occurredAt)
         assertTrue(viewModel.events.value is EntryEvent.Saved)
+    }
+
+    @Test
+    fun `a successful save asks the scheduler to push the new row`() = runTest(testDispatcher) {
+        // Without this the row sits in the local ledger marked PENDING
+        // and nothing ever pushes it — the app would look like it was
+        // syncing while never doing so.
+        viewModel.onAmountChange("10")
+        viewModel.onMerchantChange("Tea")
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertEquals(1, scheduler.enqueueNowCount)
+    }
+
+    @Test
+    fun `a failed save does not ask the scheduler to push anything`() = runTest(testDispatcher) {
+        repo.failNext = true
+        viewModel.onAmountChange("10")
+        viewModel.onMerchantChange("Tea")
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertEquals(0, scheduler.enqueueNowCount)
     }
 
     @Test

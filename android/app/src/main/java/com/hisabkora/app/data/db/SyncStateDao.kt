@@ -29,14 +29,28 @@ interface SyncStateDao {
     suspend fun deleteById(id: String)
 
     /**
-     * Rows the worker is about to push. `IN_FLIGHT` rows are explicitly
-     * excluded so a worker crash between marking IN_FLIGHT and clearing
-     * it doesn't leave a stuck row — on the next tick the row re-appears
-     * in this query and tries again.
+     * Drops every pending marker.
+     *
+     * Used on sign-out: the backlog belongs to the account that created
+     * it, so leaving it in place would push one user's transactions
+     * under the next user's token. The transactions themselves stay in
+     * the local ledger — only the markers that say "this needs pushing"
+     * go away.
+     */
+    @Query("DELETE FROM sync_state")
+    suspend fun deleteAll()
+
+    @Query("DELETE FROM sync_state WHERE transaction_id IN (:ids)")
+    suspend fun deleteByIds(ids: List<String>)
+
+    /**
+     * Rows the worker is about to push. A row that fails stays `FAILED`
+     * and re-appears here on the next tick, so nothing is lost by
+     * resolving the worker instead of retrying forever.
      */
     @Query(
         "SELECT * FROM sync_state WHERE status IN ('PENDING', 'FAILED') " +
-            "ORDER BY last_attempt_at_millis ASC"
+            "ORDER BY last_attempt_at_millis ASC LIMIT 500"
     )
     suspend fun pushTargets(): List<SyncStateEntity>
 

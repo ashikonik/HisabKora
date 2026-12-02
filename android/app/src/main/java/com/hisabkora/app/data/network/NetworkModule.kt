@@ -1,6 +1,7 @@
 package com.hisabkora.app.data.network
 
 import com.hisabkora.app.BuildConfig
+import com.hisabkora.app.data.api.HisabKoraApi
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
@@ -80,4 +81,15 @@ object NetworkModule {
             .addConverterFactory(json.asConverterFactory(contentType))
             .build()
     }
+
+    /**
+     * The typed API surface. Created from the shared [Retrofit] instance
+     * so the connection pool, the auth interceptor, and the Json format
+     * are all shared — building a second Retrofit here would mean a
+     * second OkHttp dispatcher and a second set of connections.
+     */
+    @Provides
+    @Singleton
+    fun provideHisabKoraApi(retrofit: Retrofit): HisabKoraApi =
+        retrofit.create(HisabKoraApi::class.java)
 }

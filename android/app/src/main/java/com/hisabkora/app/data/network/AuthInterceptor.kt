@@ -1,6 +1,6 @@
 package com.hisabkora.app.data.network
 
-import com.hisabkora.app.data.auth.AuthTokenStore
+import com.hisabkora.app.data.auth.AuthTokenRepository
 import okhttp3.Interceptor
 import okhttp3.Response
 import javax.inject.Inject
@@ -14,9 +14,15 @@ import javax.inject.Inject
  *
  * If there is no token, the call is forwarded unchanged — the backend
  * will return 401 and the worker / VM will resolve it as `SignedOut`.
+ *
+ * The dependency is [AuthTokenRepository], the interface, rather than the
+ * concrete [com.hisabkora.app.data.auth.AuthTokenStore]. The interface is
+ * the seam the app programs against, and it is what makes this class
+ * testable: Robolectric cannot reliably boot an Android Keystore, so a
+ * test needs an in-memory stand-in rather than the real encrypted store.
  */
 class AuthInterceptor @Inject constructor(
-    private val tokens: AuthTokenStore,
+    private val tokens: AuthTokenRepository,
 ) : Interceptor {
 
     override fun intercept(chain: Interceptor.Chain): Response {

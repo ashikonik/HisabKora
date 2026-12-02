@@ -17,6 +17,10 @@ interface TransactionDao {
     @Query("SELECT * FROM transactions ORDER BY occurred_at_millis DESC, id DESC")
     fun observeAll(): Flow<List<TransactionEntity>>
 
+    /** One-shot read for migrations/tests; avoids waiting on invalidation. */
+    @Query("SELECT * FROM transactions ORDER BY occurred_at_millis DESC, id DESC")
+    suspend fun getAll(): List<TransactionEntity>
+
     /**
      * Because amount_minor is signed (see TransactionEntity), the balance
      * is a plain SUM — no sign flipping, no CASE expression.

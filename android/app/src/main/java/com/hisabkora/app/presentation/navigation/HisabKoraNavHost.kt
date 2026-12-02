@@ -9,6 +9,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.hisabkora.app.domain.ocr.ParsedReceipt
+import com.hisabkora.app.presentation.auth.AuthScreen
 import com.hisabkora.app.presentation.dashboard.DashboardScreen
 import com.hisabkora.app.presentation.entry.EntryScreen
 import com.hisabkora.app.presentation.ocr.OcrReviewScreen
@@ -27,6 +28,7 @@ object Routes {
     const val DASHBOARD = "dashboard"
     const val ENTRY = "entry"
     const val OCR_SCAN = "ocr/scan"
+    const val AUTH = "auth"
 
     /** Review takes the raw OCR text; parsing happens inside the review VM. */
     const val OCR_REVIEW = "ocr/review?raw={raw}"
@@ -47,6 +49,7 @@ object Routes {
 fun HisabKoraNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
+    onSyncTap: () -> Unit = {},
 ) {
     NavHost(
         navController = navController,
@@ -57,6 +60,15 @@ fun HisabKoraNavHost(
             DashboardScreen(
                 onAddClick = { navController.navigate(Routes.ENTRY) },
                 onScanClick = { navController.navigate(Routes.OCR_SCAN) },
+                onAccountClick = { navController.navigate(Routes.AUTH) },
+                onSyncTap = onSyncTap,
+            )
+        }
+
+        composable(Routes.AUTH) {
+            AuthScreen(
+                onSignedIn = { navController.popBackStack(Routes.DASHBOARD, inclusive = false) },
+                onCancel = { navController.popBackStack() },
             )
         }
 

@@ -69,6 +69,8 @@ androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-toolin
 androidx-compose-ui-tooling-preview = { group = "androidx.compose.ui", name = "ui-tooling-preview" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3" }
 androidx-compose-material-icons-extended = { group = "androidx.compose.material", name = "material-icons-extended" }
+androidx-compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }
+androidx-compose-ui-test-manifest = { group = "androidx.compose.ui", name = "ui-test-manifest" }
 androidx-navigation-compose = { group = "androidx.navigation", name = "navigation-compose", version.ref = "navigationCompose" }
 
 # Room
@@ -102,6 +104,9 @@ kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-
 retrofit = { group = "com.squareup.retrofit2", name = "retrofit", version.ref = "retrofit" }
 okhttp = { group = "com.squareup.okhttp3", name = "okhttp", version.ref = "okhttp" }
 okhttp-logging-interceptor = { group = "com.squareup.okhttp3", name = "logging-interceptor", version.ref = "okhttp" }
+# MockWebServer lets the repository tests drive real HTTP round-trips
+# against an in-process socket — no emulator, no docker, no network.
+okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 # The converter ships inside Retrofit itself as of 2.11 — the older
 # com.jakewharton.retrofit:retrofit2-kotlinx-serialization-converter is
@@ -113,6 +118,10 @@ retrofit-kotlinx-serialization-converter = { group = "com.squareup.retrofit2", n
 # a durable request, not an in-memory coroutine that dies when the user swipes
 # the app away.
 androidx-work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
+# TestListenableWorkerBuilder lets SyncWorkerTest instantiate a worker
+# directly instead of running WorkManager's scheduler, which Robolectric
+# does not boot by default.
+androidx-work-testing = { group = "androidx.work", name = "work-testing", version.ref = "work" }
 androidx-hilt-work = { group = "androidx.hilt", name = "hilt-work", version.ref = "hiltWork" }
 ksp-androidx-hilt-work = { group = "androidx.hilt", name = "hilt-compiler", version.ref = "hiltWork" }
 

@@ -8,6 +8,7 @@ import com.hisabkora.app.domain.ocr.FieldConfidence
 import com.hisabkora.app.domain.ocr.ParsedReceipt
 import com.hisabkora.app.domain.ocr.ReceiptParser
 import com.hisabkora.app.domain.repo.TransactionRepository
+import com.hisabkora.app.sync.FakeSyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +37,7 @@ class OcrReviewViewModelTest {
 
     private lateinit var repo: FakeTransactionRepository
     private lateinit var parser: StubReceiptParser
+    private lateinit var scheduler: FakeSyncScheduler
     private lateinit var viewModel: OcrReviewViewModel
     private val testDispatcher: TestDispatcher = StandardTestDispatcher()
     private val fixedInstant = Instant.parse("2026-10-21T12:00:00Z")
@@ -46,7 +48,8 @@ class OcrReviewViewModelTest {
         Dispatchers.setMain(testDispatcher)
         repo = FakeTransactionRepository()
         parser = StubReceiptParser()
-        viewModel = OcrReviewViewModel(repo, parser, fixedClock)
+        scheduler = FakeSyncScheduler()
+        viewModel = OcrReviewViewModel(repo, parser, fixedClock, scheduler)
     }
 
     @After
@@ -160,6 +163,17 @@ class OcrReviewViewModelTest {
     }
 
     // ---------------------------------------------------------------- save
+
+    @Test
+    fun `a successful save asks the scheduler to push the new row`() = runTest(testDispatcher) {
+        // The OCR path is the second of the two save hooks; without it
+        // a scanned receipt would sit on the device forever.
+        viewModel.prefillFrom(parsed())
+        viewModel.onSave()
+        advanceUntilIdle()
+
+        assertEquals(1, scheduler.enqueueNowCount)
+    }
 
     @Test
     fun `save writes OCR source not MANUAL`() = runTest(testDispatcher) {

@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.repo.TransactionRepository
+import com.hisabkora.app.sync.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,7 @@ import javax.inject.Inject
 class EntryViewModel @Inject constructor(
     private val repo: TransactionRepository,
     private val clock: Clock,
+    private val syncScheduler: SyncScheduler,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(EntryUiState())
@@ -111,7 +113,14 @@ class EntryViewModel @Inject constructor(
                     onFailure = { current.copy(isSaving = false, errors = EntryUiState.Errors.of(EntryUiState.Errors.SAVE_FAILED)) },
                 )
             }
-            result.onSuccess { _events.value = EntryEvent.Saved }
+            result.onSuccess {
+                // The row is in the local ledger and marked PENDING; ask
+                // the worker to push it. Safe while signed out — the
+                // repository short-circuits when there is no token, and
+                // the row stays PENDING until the user signs in.
+                syncScheduler.enqueueNow()
+                _events.value = EntryEvent.Saved
+            }
         }
     }
 

@@ -62,6 +62,9 @@
     <string name="auth_toggle_to_register">Need an account? Register</string>
     <string name="auth_toggle_to_login">Already have an account? Sign in</string>
     <string name="auth_password_min">At least 8 characters</string>
+    <string name="auth_error_email_required">Enter your email address</string>
+    <string name="auth_error_email_invalid">That does not look like an email address</string>
+    <string name="auth_error_password_required">Enter your password</string>
 
     <!-- Sync status chip on the dashboard (Slice 3) -->
     <string name="sync_state_offline">Offline</string>

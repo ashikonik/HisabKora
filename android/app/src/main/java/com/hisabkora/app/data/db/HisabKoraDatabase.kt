@@ -51,15 +51,20 @@ abstract class HisabKoraDatabase : RoomDatabase() {
         /**
          * v2 → v3: add the per-row sync state table.
          *
-         * Starts empty on upgrade. Every existing `transactions` row needs
-         * a matching `sync_state` row at status PENDING the first time a
-         * user signs in — that fill-in happens in `RoomTransactionRepository`
-         * lazily, NOT in the migration. Doing it in the migration would
-         * require reading the entire `transactions` table inside a
-         * `SupportSQLiteDatabase` transaction and the resulting DAO
-         * migration would be impossible to unit-test without booting
-         * Room. Letting the repository do the fill-in keeps the migration
-         * terse and the responsibility split clean.
+         * Every existing `transactions` row gets a matching `sync_state`
+         * row at status PENDING, so a user who upgrades with an existing
+         * ledger syncs it instead of silently keeping it local forever.
+         *
+         * The backfill has to happen here, in the migration, rather than
+         * lazily in the repository. A repository-level fill-in only ever
+         * sees rows it creates itself, so every transaction that existed
+         * before the upgrade would sit in the ledger with no sync marker
+         * and would never be pushed — with no error anywhere to say so.
+         *
+         * The migration runs inside Room's own transaction, and the
+         * backfill is a single SQL statement, so it is atomic with the
+         * table creation: either the whole v3 shape lands or none of it
+         * does.
          */
         val MIGRATION_2_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -75,6 +80,16 @@ abstract class HisabKoraDatabase : RoomDatabase() {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS index_sync_state_status ON sync_state(status)"
+                )
+                // Every pre-existing transaction starts life PENDING. The
+                // status is stored as the ordinal *name*, never the number.
+                db.execSQL(
+                    """
+                    INSERT OR IGNORE INTO sync_state (
+                        transaction_id, status, last_attempt_at_millis, last_error
+                    )
+                    SELECT id, 'PENDING', NULL, NULL FROM transactions
+                    """.trimIndent()
                 )
             }
         }

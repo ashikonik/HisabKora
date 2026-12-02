@@ -69,14 +69,14 @@ class SyncStateTest {
     @Test
     fun `enum entries match the documented loop in order`() {
         // The per-row status loop is documented in SyncStatus.kt:
-        //   PENDING → IN_FLIGHT → SYNCED
-        //             ↓
-        //           FAILED
+        //   PENDING → SYNCED
+        //        ↓
+        //      FAILED
         //
         // Reordering the entries would silently break any code that
         // persists the enum *name* into Room — the ordinal would
         // shift and old rows would be read as a different state.
         // Pin the order so a rename has to be deliberate.
-        assertEquals(listOf("PENDING", "IN_FLIGHT", "FAILED", "SYNCED"), SyncStatus.entries.map { it.name })
+        assertEquals(listOf("PENDING", "FAILED", "SYNCED"), SyncStatus.entries.map { it.name })
     }
 }

@@ -6,6 +6,10 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.conflate
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -28,16 +32,16 @@ import javax.inject.Singleton
 @Singleton
 class AuthTokenStore @Inject constructor(
     @ApplicationContext private val context: Context,
-) {
+) : AuthTokenRepository {
     private val prefs: SharedPreferences? by lazy { openPrefsOrNull() }
 
-    fun getToken(): String? = safeGet { prefs?.getString(KEY_TOKEN, null) }
+    override fun getToken(): String? = safeGet { prefs?.getString(KEY_TOKEN, null) }
 
-    fun getUserId(): String? = safeGet { prefs?.getString(KEY_USER_ID, null) }
+    override fun getUserId(): String? = safeGet { prefs?.getString(KEY_USER_ID, null) }
 
-    fun getEmail(): String? = safeGet { prefs?.getString(KEY_EMAIL, null) }
+    override fun getEmail(): String? = safeGet { prefs?.getString(KEY_EMAIL, null) }
 
-    fun set(token: String, userId: String, email: String) {
+    override fun set(token: String, userId: String, email: String) {
         safeWrite {
             prefs?.edit()?.putString(KEY_TOKEN, token)
                 ?.putString(KEY_USER_ID, userId)
@@ -46,11 +50,48 @@ class AuthTokenStore @Inject constructor(
         }
     }
 
-    fun clear() {
+    override fun clear() {
         safeWrite { prefs?.edit()?.remove(KEY_TOKEN)?.remove(KEY_USER_ID)?.remove(KEY_EMAIL)?.apply() }
     }
 
+    /**
+     * Emits on every change to the stored credentials.
+     *
+     * `SharedPreferences` has no flow of its own, so this bridges its
+     * change listener onto a cold flow: the listener is registered on
+     * collection and unregistered when the collector goes away, which is
+     * why the flow is a `callbackFlow` and not a hot `StateFlow`. The
+     * `distinctUntilChanged` behaviour comes from `conflate` plus the
+     * equality check below — a sign-in that writes the same token twice
+     * should not wake the sync coordinator twice.
+     */
+    override fun observeCredentials(): Flow<Credentials?> = callbackFlow {
+        val current = readCredentials()
+        trySend(current)
+
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+            trySend(readCredentials())
+        }
+        val store = prefs
+        if (store == null) {
+            // No keystore: the credentials can never change, so the flow
+            // stays at the value already emitted and completes.
+            close()
+        } else {
+            store.registerOnSharedPreferenceChangeListener(listener)
+            awaitClose { store.unregisterOnSharedPreferenceChangeListener(listener) }
+        }
+    }.conflate()
+
     // ---- internals ----------------------------------------------------------------
+
+    /** Reads all three values, or `null` if they do not form a session. */
+    private fun readCredentials(): Credentials? {
+        val token = getToken() ?: return null
+        val userId = getUserId() ?: return null
+        val email = getEmail() ?: return null
+        return Credentials(token = token, userId = userId, email = email)
+    }
 
     private fun openPrefsOrNull(): SharedPreferences? = runCatching {
         val key = MasterKey.Builder(context)

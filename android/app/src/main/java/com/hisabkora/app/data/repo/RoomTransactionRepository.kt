@@ -1,5 +1,7 @@
 package com.hisabkora.app.data.repo
 
+import androidx.room.withTransaction
+import com.hisabkora.app.data.db.HisabKoraDatabase
 import com.hisabkora.app.data.db.SyncStateDao
 import com.hisabkora.app.data.db.SyncStateEntity
 import com.hisabkora.app.data.db.TransactionDao
@@ -26,11 +28,14 @@ import javax.inject.Singleton
  *
  * Slice 3 adds a write-side effect: every successful insert or delete
  * also writes a `sync_state` row at status PENDING. The SyncWorker
- * picks those up on the next tick. Writes that fail to update the
- * `sync_state` row are surfaced via the same [Result.failure] path —
- * the SyncWorker will refuse to push a row whose transaction body is
- * not yet committed, so writing the marker must succeed atomically
- * with the body.
+ * picks those up on the next tick.
+ *
+ * **The transaction body and its sync marker are written in one database
+ * transaction.** They have to be: a crash between the two writes orphans
+ * the transaction — it exists locally, is invisible to the sync worker,
+ * and never reaches the server. In the delete direction the failure is
+ * worse, because the row is gone locally *and* the server never hears
+ * about it, so the row resurrects on the next pull.
  *
  * Reads are unchanged — the dashboard Flow does not gain a join.
  */
@@ -38,6 +43,7 @@ import javax.inject.Singleton
 class RoomTransactionRepository @Inject constructor(
     private val dao: TransactionDao,
     private val syncStateDao: SyncStateDao,
+    private val db: HisabKoraDatabase,
     private val io: CoroutineDispatcher,
 ) : TransactionRepository {
 
@@ -70,31 +76,35 @@ class RoomTransactionRepository @Inject constructor(
                 occurredAtMillis = occurredAt.toEpochMilli(),
                 source = source.name,
             )
-            dao.upsert(entity)
-            syncStateDao.upsert(
-                SyncStateEntity(
-                    transactionId = entity.id,
-                    status = SyncStatus.PENDING.name,
+            db.withTransaction {
+                dao.upsert(entity)
+                syncStateDao.upsert(
+                    SyncStateEntity(
+                        transactionId = entity.id,
+                        status = SyncStatus.PENDING.name,
+                    )
                 )
-            )
+            }
             entity.toDomain()
         }
     }
 
     override suspend fun delete(id: UUID): Result<Unit> = withContext(io) {
         runCatching {
-            dao.deleteById(id.toString())
-            // Mark the row as a tombstone the next push will replay.
-            // We don't delete the sync_state row here — that would
-            // happen automatically on a successful pull once the
-            // server replays the tombstone. Until then, a local
-            // "delete" is just a soft-delete on the wire.
-            syncStateDao.upsert(
-                SyncStateEntity(
-                    transactionId = id.toString(),
-                    status = SyncStatus.PENDING.name,
+            db.withTransaction {
+                dao.deleteById(id.toString())
+                // Mark the row as a tombstone the next push will replay.
+                // We don't delete the sync_state row here — that would
+                // happen automatically on a successful pull once the
+                // server replays the tombstone. Until then, a local
+                // "delete" is just a soft-delete on the wire.
+                syncStateDao.upsert(
+                    SyncStateEntity(
+                        transactionId = id.toString(),
+                        status = SyncStatus.PENDING.name,
+                    )
                 )
-            )
+            }
         }
     }
 

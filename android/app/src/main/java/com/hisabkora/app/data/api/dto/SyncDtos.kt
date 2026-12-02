@@ -12,10 +12,11 @@ import kotlinx.serialization.Serializable
  * missing the same way. `kind` is locked to INCOME / EXPENSE — the
  * local-only `SMS` source value never crosses the wire.
  *
- * `amountMinor` arrives as a `number`, but the backend's column is
- * `bigint`; the server truncates above `Number.MAX_SAFE_INTEGER`. We
- * keep the wire type as `Long` to make the round-trip lossless for the
- * paisa-amounts hisabkora actually carries.
+ * `amountMinor` is signed (income positive, expense negative), matching
+ * the local Room column and the backend's storage. It arrives as a
+ * `number`, but the backend's column is `bigint`; the server truncates
+ * above `Number.MAX_SAFE_INTEGER`. We keep the wire type as `Long` to
+ * make the round-trip lossless for the paisa-amounts hisabkora carries.
  */
 @Serializable
 data class TransactionDto(
@@ -31,16 +32,11 @@ data class TransactionDto(
 )
 
 /**
- * A change the device is reporting to the server. Same shape as
- * [TransactionDto]; the only difference is that on push, `updatedAt`
- * is local-intent and the server stamps its own — but the field is
- * still in the DTO because kotlinx-serialization maps to a single
- * schema and not having it means a discriminator.
+ * A change the device is reporting to the server.
  *
- * For tombstones: send a row with `deleted=true` and the original id.
- * The server soft-deletes by id; if the row is unknown it is a no-op.
+ * See [SyncChange] for the union and why it is split into an upsert and a
+ * tombstone. This file holds the surrounding request/response shapes.
  */
-typealias ChangeDto = TransactionDto
 
 @Serializable
 data class ConflictDto(
@@ -56,7 +52,8 @@ data class ConflictDto(
 @Serializable
 data class SyncRequest(
     val since: String? = null,
-    val changes: List<ChangeDto>,
+    val sinceId: String? = null,
+    val changes: List<SyncChange>,
 )
 
 /**
@@ -70,6 +67,8 @@ data class SyncResponse(
     val conflicts: List<ConflictDto> = emptyList(),
     val transactions: List<TransactionDto> = emptyList(),
     val serverTime: String,
+    /** Tie-breaker for the next pull; absent only until the first response. */
+    val serverId: String? = null,
 )
 
 /**

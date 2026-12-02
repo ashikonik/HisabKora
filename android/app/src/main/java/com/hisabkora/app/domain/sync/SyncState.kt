@@ -20,6 +20,16 @@ data class SyncState(
     val pending: Int = 0,
     val failed: Int = 0,
     /**
+     * Whether a sync round-trip is running right now.
+     *
+     * This is not a per-row status — it is the repository's own
+     * in-memory knowledge that `performSync` holds the mutex. There is
+     * deliberately no `IN_FLIGHT` row status: a row marked in-flight
+     * could be stranded there if the process died mid-request, whereas
+     * this flag simply resets when the process restarts.
+     */
+    val inFlight: Boolean = false,
+    /**
      * Defaults to OFFLINE because we never *know* we are online until the
      * first successful request has come back — assume the worst, and let
      * the periodic worker and the connectivity-restored receiver lift us
@@ -39,14 +49,17 @@ enum class Connectivity { ONLINE, OFFLINE }
 
 /**
  * Per-row sync status carried on `sync_state`. Not stored on `transactions`
- * — see `SyncStateEntity`. The four states form a tight loop on a write:
+ * — see `SyncStateEntity`. The states form a tight loop on a write:
  *
- *   PENDING → IN_FLIGHT → SYNCED
- *                 ↓
- *               FAILED → PENDING (on next attempt)
+ *   PENDING → SYNCED
+ *        ↓
+ *      FAILED → PENDING (on next attempt)
  *
- * Only `PENDING` and `FAILED` rows are sent on the next push; `IN_FLIGHT`
- * is an in-memory marker the worker holds for the brief moment between the
- * I/O start and the result, never observed by a screen.
+ * There is deliberately no `IN_FLIGHT` state. An earlier draft described a
+ * two-phase protocol (mark in-flight, then push, then clear) that nothing
+ * implemented — the marker would have been a row that could be stranded in
+ * a half-pushed state if the process died mid-request. The worker's
+ * `syncMutex` already serialises pushes, so the extra phase bought
+ * nothing but a way to lose a row.
  */
-enum class SyncStatus { PENDING, IN_FLIGHT, FAILED, SYNCED }
+enum class SyncStatus { PENDING, FAILED, SYNCED }

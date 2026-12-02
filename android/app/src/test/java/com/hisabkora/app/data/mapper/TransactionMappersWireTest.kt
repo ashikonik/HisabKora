@@ -1,6 +1,7 @@
 package com.hisabkora.app.data.mapper
 
-import com.hisabkora.app.data.api.dto.ChangeDto
+import com.hisabkora.app.data.api.dto.SyncChange
+import com.hisabkora.app.data.api.dto.TransactionDto
 import com.hisabkora.app.data.db.TransactionEntity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -19,9 +20,9 @@ import java.time.Instant
  *      millis in Room. A one-second drift here would land transactions in
  *      the wrong calendar bucket on the chart.
  *
- *   2. `amountMinor` — absolute value + `kind` on the wire, signed long
- *      in Room. A sign flip here would misclassify an expense as income
- *      and double-count on the SUM().
+ *   2. `amountMinor` — signed long on both the wire and in Room. A sign
+ *      flip here would misclassify an expense as income and double-count
+ *      on the SUM().
  *
  *   3. `kind` — `"INCOME"` / `"EXPENSE"` enum text on both sides, but the
  *      wire representation is locked to those two values; an unknown value
@@ -32,7 +33,7 @@ class TransactionMappersWireTest {
     private val fixed = Instant.parse("2026-10-21T12:00:00Z")
 
     @Test
-    fun `toWire on a push drops source, takes absolute amount, stamps updatedAt`() {
+    fun `toWire on a push drops source, keeps the signed amount, stamps updatedAt`() {
         val entity = TransactionEntity(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "EXPENSE",
@@ -47,21 +48,22 @@ class TransactionMappersWireTest {
 
         val wire = delta.toWire(fixed)
 
-        assertEquals(entity.id, wire.id)
-        assertEquals("EXPENSE", wire.kind)
-        assertEquals(39600L, wire.amountMinor)
-        assertEquals("BDT", wire.currency)
-        assertEquals("SHAWARMA HOUSE", wire.merchant)
-        assertEquals("lunch", wire.note)
-        assertEquals("2026-07-12T00:00:00Z", wire.occurredAt)
-        assertEquals("2026-10-21T12:00:00Z", wire.updatedAt)
+        assertTrue("a push must be an Upsert", wire is SyncChange.Upsert)
+        val upsert = wire as SyncChange.Upsert
+        assertEquals(entity.id, upsert.id)
+        assertEquals("EXPENSE", upsert.kind)
+        assertEquals(-39600L, upsert.amountMinor)
+        assertEquals("BDT", upsert.currency)
+        assertEquals("SHAWARMA HOUSE", upsert.merchant)
+        assertEquals("lunch", upsert.note)
+        assertEquals("2026-07-12T00:00:00Z", upsert.occurredAt)
+        assertEquals("2026-10-21T12:00:00Z", upsert.updatedAt)
         // `source` is not on the wire at all.
-        assertFalse("push wire must omit source — backend drops it", wire.toString().contains("source"))
-        assertNull("push is not a tombstone", wire.deleted)
+        assertFalse("push wire must omit source — backend drops it", upsert.toString().contains("source"))
     }
 
     @Test
-    fun `toWire on a tombstone carries the deleted flag`() {
+    fun `toWire on a tombstone delta still produces an upsert body`() {
         val entity = TransactionEntity(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "INCOME",
@@ -75,16 +77,17 @@ class TransactionMappersWireTest {
 
         val wire = delta.toWire(fixed)
 
-        // The server uses the *id* to identify the row; the rest of the
-        // body is best-effort. We still produce a faithful body so a
-        // server-side audit log can show what the device claimed.
-        assertEquals(true, wire.deleted)
-        assertEquals(5000L, wire.amountMinor)
+        // The mapper only knows how to build a body. The tombstone
+        // *shape* is chosen by the repository, which has the row's
+        // absence to go on: if the local transaction is gone there is
+        // nothing to describe, so it sends `{id, deleted: true}`.
+        assertTrue(wire is SyncChange.Upsert)
+        assertEquals(5000L, (wire as SyncChange.Upsert).amountMinor)
     }
 
     @Test
     fun `toEntityOrNull converts a non-deleted wire row with the correct sign`() {
-        val wire = ChangeDto(
+        val wire = TransactionDto(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "INCOME",
             amountMinor = 12300L,
@@ -110,8 +113,8 @@ class TransactionMappersWireTest {
     }
 
     @Test
-    fun `toEntityOrNull flips the sign for an EXPENSE on the wire`() {
-        val wire = ChangeDto(
+    fun `toEntityOrNull normalizes a positive legacy expense payload to negative`() {
+        val wire = TransactionDto(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "EXPENSE",
             amountMinor = 39600L,
@@ -125,16 +128,16 @@ class TransactionMappersWireTest {
 
         val entity = wire.toEntityOrNull()!!
 
-        // The wire carries absolute amounts; the local entity is signed.
-        // The SUM() in the dashboard depends on this sign — a flip would
-        // move 396 taka from expenses into income on every pull.
+        // The wire is signed; this payload is the legacy absolute shape.
+        // Normalizing on pull keeps old server data from flipping an
+        // expense into income on the device.
         assertEquals(-39600L, entity.amountMinor)
         assertEquals("EXPENSE", entity.kind)
     }
 
     @Test
     fun `toEntityOrNull returns null for a tombstone wire row`() {
-        val wire = ChangeDto(
+        val wire = TransactionDto(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "EXPENSE",
             amountMinor = 39600L,
@@ -158,7 +161,7 @@ class TransactionMappersWireTest {
         // server-side schema bump could send a new value. The mapper
         // must not throw — the row still appears, just without the
         // expected sign.
-        val wire = ChangeDto(
+        val wire = TransactionDto(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "TRANSFER",            // unknown
             amountMinor = 1000L,
@@ -194,11 +197,19 @@ class TransactionMappersWireTest {
             source = "MANUAL",
         )
         val push = TransactionDelta(entity, TransactionDelta.DeltaKind.Push).toWire(fixed)
-        assertNotNull(push.toEntityOrNull())
-
-        // Pull side: server returns the same row with `MANUAL` re-stamped
-        // (the server has its own source column but doesn't tell us).
-        val pull = push.copy(updatedAt = fixed.toString()).toEntityOrNull()!!
+        val upsert = push as SyncChange.Upsert
+        val pullWire = TransactionDto(
+            id = upsert.id,
+            kind = upsert.kind,
+            amountMinor = upsert.amountMinor,
+            currency = upsert.currency,
+            merchant = upsert.merchant,
+            note = upsert.note,
+            occurredAt = upsert.occurredAt,
+            updatedAt = fixed.toString(),
+            deleted = false,
+        )
+        val pull = pullWire.toEntityOrNull()!!
 
         assertEquals("GROCERIES", pull.merchant)
         assertEquals("eggs, milk", pull.note)
@@ -208,12 +219,12 @@ class TransactionMappersWireTest {
     }
 
     @Test
-    fun `DeltaKind Push and Tombstone produce distinct wire shapes`() {
-        // Both kinds must produce a DTO the server can apply. The
-        // only difference on the wire is the `deleted` flag — the
-        // server's `onConflictDoUpdate` accepts the row either way
-        // and uses the deleted flag to switch to a soft-delete
-        // branch.
+    fun `an upsert and a tombstone are different types on the wire`() {
+        // The two shapes the server accepts. `Upsert` carries a body;
+        // `Tombstone` carries only the id and the `deleted` flag. They
+        // are separate types precisely so that a caller cannot forget
+        // `amountMinor` and push a valid-looking ৳0.00 expense, or
+        // forget `merchant` and push a row reading "DELETED".
         val entity = TransactionEntity(
             id = "9c1b6d4a-3c0f-4d8e-9a72-1e7ab4f0d2aa",
             kind = "EXPENSE",
@@ -224,9 +235,9 @@ class TransactionMappersWireTest {
             occurredAtMillis = 0L,
         )
         val push = TransactionDelta(entity, TransactionDelta.DeltaKind.Push).toWire(fixed)
-        val tombstone = TransactionDelta(entity, TransactionDelta.DeltaKind.Tombstone).toWire(fixed)
+        val tombstone = SyncChange.Tombstone(id = "tx-not-an-id", updatedAt = fixed.toString())
 
-        assertTrue("Push wire must NOT be marked deleted", push.deleted != true)
-        assertEquals(true, tombstone.deleted)
+        assertTrue("a push must be an Upsert", push is SyncChange.Upsert)
+        assertEquals("tx-not-an-id", (tombstone as SyncChange.Tombstone).id)
     }
 }

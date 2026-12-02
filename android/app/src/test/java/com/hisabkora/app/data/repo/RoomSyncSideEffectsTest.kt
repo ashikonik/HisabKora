@@ -46,6 +46,7 @@ class RoomSyncSideEffectsTest {
         repo = RoomTransactionRepository(
             dao = db.transactionDao(),
             syncStateDao = db.syncStateDao(),
+            db = db,
             io = kotlinx.coroutines.Dispatchers.Unconfined,
         )
     }
@@ -70,6 +71,55 @@ class RoomSyncSideEffectsTest {
         assertEquals("PENDING", pending!!.status)
         assertNull("first write has no attempt history", pending.lastAttemptAtMillis)
         assertNull("first write has no error", pending.lastError)
+    }
+
+    @Test
+    fun `the sync marker and the transaction share one id`() = runTest {
+        // The invariant the atomic write guarantees: the worker picks rows
+        // out of sync_state and looks each one up in transactions by the
+        // same id. If the two ever disagreed, the worker would push a
+        // marker for a row that isn't there.
+        val tx = repo.add(
+            kind = TransactionKind.EXPENSE,
+            amount = BigDecimal("100.00"),
+            merchant = "Lunch",
+            note = null,
+            occurredAt = Instant.parse("2026-10-21T12:00:00Z"),
+            source = TransactionSource.MANUAL,
+        ).getOrThrow()
+
+        val marker = db.syncStateDao().getById(tx.id.toString())
+        val body = db.transactionDao().getById(tx.id.toString())
+        assertNotNull("marker missing for the written transaction", marker)
+        assertNotNull("transaction body missing", body)
+        assertEquals(marker!!.transactionId, body!!.id)
+
+        // And the worker sees exactly that row as a push target.
+        assertEquals(listOf(tx.id.toString()), db.syncStateDao().pushTargets().map { it.transactionId })
+    }
+
+    @Test
+    fun `a delete leaves the marker and the body consistent`() = runTest {
+        val tx = repo.add(
+            kind = TransactionKind.EXPENSE,
+            amount = BigDecimal("50.00"),
+            merchant = "Tea",
+            note = null,
+            occurredAt = Instant.parse("2026-10-21T12:00:00Z"),
+            source = TransactionSource.MANUAL,
+        ).getOrThrow()
+
+        repo.delete(tx.id).getOrThrow()
+
+        // The body is gone; the marker stays and is flagged PENDING so the
+        // worker pushes a tombstone. If the marker had been dropped with
+        // the body, the server would never hear about the delete and the
+        // row would come back on the next pull.
+        assertNull("transaction body should be deleted", db.transactionDao().getById(tx.id.toString()))
+        val marker = db.syncStateDao().getById(tx.id.toString())
+        assertNotNull("tombstone marker should survive the delete", marker)
+        assertEquals("PENDING", marker!!.status)
+        assertEquals(listOf(tx.id.toString()), db.syncStateDao().pushTargets().map { it.transactionId })
     }
 
     @Test
@@ -123,17 +173,13 @@ class RoomSyncSideEffectsTest {
     }
 
     @Test
-    fun `PENDING and FAILED are pushed next, IN_FLIGHT and SYNCED are not`() = runTest {
+    fun `PENDING and FAILED are pushed next, SYNCED is not`() = runTest {
         val pendingId = UUID.randomUUID().toString()
         // PENDING row
         db.syncStateDao().upsert(SyncStateEntity(transactionId = pendingId, status = "PENDING"))
         // FAILED row
         db.syncStateDao().upsert(
             SyncStateEntity(transactionId = UUID.randomUUID().toString(), status = "FAILED")
-        )
-        // IN_FLIGHT — must NOT be picked up
-        db.syncStateDao().upsert(
-            SyncStateEntity(transactionId = UUID.randomUUID().toString(), status = "IN_FLIGHT")
         )
         // SYNCED — must NOT be picked up
         db.syncStateDao().upsert(

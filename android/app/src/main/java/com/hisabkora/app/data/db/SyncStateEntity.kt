@@ -9,7 +9,7 @@ import androidx.room.PrimaryKey
  * device UUID.
  *
  * Carried in a separate table rather than as columns on `transactions`
- * so a row can transition through PENDING → IN_FLIGHT → SYNCED without
+ * so a row can transition through PENDING → SYNCED without
  * rewriting the transaction body. Rewriting the transaction on every
  * status flip would invalidate Room's change-detection and force a
  * full re-emission on the dashboard's Flow.
@@ -33,8 +33,8 @@ data class SyncStateEntity(
     val transactionId: String,
 
     /**
-     * Stored as the ordinal *name* (`"PENDING"`, `"IN_FLIGHT"`,
-     * `"FAILED"`, `"SYNCED"`) — never the ordinal number. A future
+     * Stored as the ordinal *name* (`"PENDING"`, `"FAILED"`,
+     * `"SYNCED"`) — never the ordinal number. A future
      * enum reorder would silently flip the meaning of stored rows
      * otherwise; the enum-ordering test in `domain/sync/SyncStateTest`
      * makes that mistake loud.
