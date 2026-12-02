@@ -1,5 +1,6 @@
 package com.hisabkora.app.presentation
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -9,6 +10,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.lifecycleScope
+import com.hisabkora.app.data.backup.OAuthPendingCodeStore
 import com.hisabkora.app.presentation.navigation.HisabKoraNavHost
 import com.hisabkora.app.presentation.theme.HisabKoraTheme
 import com.hisabkora.app.sync.SyncCoordinator
@@ -30,9 +32,13 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var syncScheduler: SyncScheduler
 
+    @Inject
+    lateinit var oauthPendingCodeStore: OAuthPendingCodeStore
+
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        oauthPendingCodeStore.submitRedirectUri(intent?.data)
 
         // Start observing the auth state. From here on the periodic
         // worker is scheduled whenever the user is signed in and
@@ -55,5 +61,10 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        oauthPendingCodeStore.submitRedirectUri(intent.data)
     }
 }

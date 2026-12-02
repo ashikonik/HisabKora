@@ -30,6 +30,7 @@ import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.presentation.accounts.AccountsScreen
 import com.hisabkora.app.presentation.analytics.AnalyticsScreen
 import com.hisabkora.app.presentation.auth.AuthScreen
+import com.hisabkora.app.presentation.backup.BackupScreen
 import com.hisabkora.app.presentation.category.CategoryRulesScreen
 import com.hisabkora.app.presentation.dashboard.DashboardScreen
 import com.hisabkora.app.presentation.detail.TransactionDetailScreen
@@ -49,6 +50,7 @@ object Routes {
     const val DETAIL = "transaction/{id}"
     const val CATEGORY_RULES = "category-rules"
     const val NEEDS_REVIEW = "needs-review"
+    const val BACKUP = "backup"
     const val OCR_SCAN = "ocr/scan"
     const val AUTH = "auth"
     const val OCR_REVIEW = "ocr/review?raw={raw}&staged={staged}"
@@ -180,7 +182,12 @@ fun HisabKoraNavHost(
                     onCancel = { navController.popBackStack() },
                     onSyncNow = onSyncTap,
                     onOpenCategoryRules = { navController.navigate(Routes.CATEGORY_RULES) },
+                    onOpenBackup = { navController.navigate(Routes.BACKUP) },
                 )
+            }
+
+            composable(Routes.BACKUP) {
+                BackupScreen(onBack = { navController.popBackStack() })
             }
 
             composable(Routes.CATEGORY_RULES) {

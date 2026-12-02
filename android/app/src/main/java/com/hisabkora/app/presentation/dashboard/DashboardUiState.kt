@@ -16,4 +16,5 @@ data class DashboardUiState(
     val onlyUncategorised: Boolean = false,
     val authState: AuthState = AuthState.SignedOut,
     val syncState: SyncState? = null,
+    val oneTimeRecoveryCode: String? = null,
 )

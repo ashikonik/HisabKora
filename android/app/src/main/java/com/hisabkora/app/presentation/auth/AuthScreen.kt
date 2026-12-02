@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -50,12 +51,14 @@ fun AuthScreen(
     onCancel: () -> Unit,
     onSyncNow: () -> Unit = {},
     onOpenCategoryRules: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
     viewModel: AuthViewModel = hiltViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val authState by viewModel.authState.collectAsStateWithLifecycle()
     val syncState by viewModel.syncState.collectAsStateWithLifecycle()
+    val oneTimeRecoveryCode by viewModel.oneTimeRecoveryCode.collectAsStateWithLifecycle()
     val event by viewModel.events.collectAsStateWithLifecycle()
 
     var handled by remember { mutableStateOf(false) }
@@ -71,8 +74,15 @@ fun AuthScreen(
         is AuthState.SignedIn -> SignedInAccountScreen(
             email = currentAuth.email,
             syncState = syncState,
+            oneTimeRecoveryCode = oneTimeRecoveryCode,
+            statusMessage = state.statusMessage,
+            errorMessage = state.errorMessage,
+            onDismissRecoveryCode = viewModel::dismissOneTimeRecoveryCode,
+            onRegenerateRecoveryCode = viewModel::regenerateRecoveryCode,
+            onChangePassword = viewModel::changePassword,
             onSyncNow = onSyncNow,
             onOpenCategoryRules = onOpenCategoryRules,
+            onOpenBackup = onOpenBackup,
             onSignOut = viewModel::signOut,
             onBack = onCancel,
             modifier = modifier,
@@ -83,10 +93,13 @@ fun AuthScreen(
             onEmailChange = viewModel::onEmailChange,
             onPasswordChange = viewModel::onPasswordChange,
             onDisplayNameChange = viewModel::onDisplayNameChange,
+            onRecoveryCodeChange = viewModel::onRecoveryCodeChange,
             onToggleMode = viewModel::toggleMode,
+            onOpenResetMode = viewModel::openResetPasswordMode,
             onSubmit = viewModel::submit,
             onCancel = onCancel,
             onOpenCategoryRules = onOpenCategoryRules,
+            onOpenBackup = onOpenBackup,
             modifier = modifier,
         )
     }
@@ -97,12 +110,21 @@ fun AuthScreen(
 private fun SignedInAccountScreen(
     email: String,
     syncState: SyncState,
+    oneTimeRecoveryCode: String?,
+    statusMessage: String?,
+    errorMessage: String?,
+    onDismissRecoveryCode: () -> Unit,
+    onRegenerateRecoveryCode: () -> Unit,
+    onChangePassword: (String, String) -> Unit,
     onSyncNow: () -> Unit,
     onOpenCategoryRules: () -> Unit,
+    onOpenBackup: () -> Unit,
     onSignOut: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    var showChangePassword by remember { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier,
         topBar = {
@@ -153,11 +175,57 @@ private fun SignedInAccountScreen(
                 }
             }
 
+            oneTimeRecoveryCode?.let { code ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = "Save your offline recovery code (shown once)",
+                            style = MaterialTheme.typography.titleSmall,
+                        )
+                        Text(
+                            text = code,
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        TextButton(onClick = onDismissRecoveryCode) {
+                            Text("I saved it")
+                        }
+                    }
+                }
+            }
+
+            statusMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            errorMessage?.let { err ->
+                Text(
+                    text = err,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+
             Button(
                 onClick = onSyncNow,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(stringResource(R.string.account_sync_now))
+            }
+
+            OutlinedButton(
+                onClick = onOpenBackup,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.backup_title))
             }
 
             OutlinedButton(
@@ -168,6 +236,20 @@ private fun SignedInAccountScreen(
             }
 
             OutlinedButton(
+                onClick = onRegenerateRecoveryCode,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.auth_regenerate_recovery))
+            }
+
+            OutlinedButton(
+                onClick = { showChangePassword = true },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.auth_change_password))
+            }
+
+            OutlinedButton(
                 onClick = onSignOut,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -175,6 +257,60 @@ private fun SignedInAccountScreen(
             }
         }
     }
+
+    if (showChangePassword) {
+        ChangePasswordDialog(
+            onDismiss = { showChangePassword = false },
+            onConfirm = { cur, next ->
+                onChangePassword(cur, next)
+                showChangePassword = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun ChangePasswordDialog(
+    onDismiss: () -> Unit,
+    onConfirm: (currentPassword: String, newPassword: String) -> Unit,
+) {
+    var cur by remember { mutableStateOf("") }
+    var next by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.auth_change_password)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = cur,
+                    onValueChange = { cur = it },
+                    label = { Text("Current password") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+                OutlinedTextField(
+                    value = next,
+                    onValueChange = { next = it },
+                    label = { Text("New password (min 8 chars)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(cur, next) },
+                enabled = cur.isNotEmpty() && next.length >= 8,
+            ) {
+                Text(stringResource(R.string.entry_action_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.entry_action_cancel))
+            }
+        },
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -184,14 +320,18 @@ fun AuthContent(
     onEmailChange: (String) -> Unit,
     onPasswordChange: (String) -> Unit,
     onDisplayNameChange: (String) -> Unit,
+    onRecoveryCodeChange: (String) -> Unit = {},
     onToggleMode: () -> Unit,
+    onOpenResetMode: () -> Unit = {},
     onSubmit: () -> Unit,
     onCancel: () -> Unit,
     onOpenCategoryRules: () -> Unit = {},
+    onOpenBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val errorMask = state.errors
     val isRegister = state.mode == AuthUiState.Mode.REGISTER
+    val isReset = state.mode == AuthUiState.Mode.RESET_PASSWORD
 
     Scaffold(
         modifier = modifier,
@@ -200,8 +340,11 @@ fun AuthContent(
                 title = {
                     Text(
                         stringResource(
-                            if (isRegister) R.string.auth_action_register
-                            else R.string.auth_action_sign_in,
+                            when {
+                                isRegister -> R.string.auth_action_register
+                                isReset -> R.string.auth_action_reset_password
+                                else -> R.string.auth_action_sign_in
+                            },
                         ),
                     )
                 },
@@ -250,10 +393,27 @@ fun AuthContent(
                 modifier = Modifier.fillMaxWidth(),
             )
 
+            if (isReset) {
+                OutlinedTextField(
+                    value = state.recoveryCode,
+                    onValueChange = onRecoveryCodeChange,
+                    label = { Text(stringResource(R.string.auth_label_recovery_code)) },
+                    placeholder = { Text("HKRC-XXXX-XXXX-XXXX-XXXX") },
+                    isError = AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.RECOVERY_REQUIRED),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             OutlinedTextField(
                 value = state.password,
                 onValueChange = onPasswordChange,
-                label = { Text(stringResource(R.string.auth_label_password)) },
+                label = {
+                    Text(
+                        if (isReset) "New password" else stringResource(R.string.auth_label_password),
+                    )
+                },
                 isError = AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_REQUIRED) ||
                     AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_TOO_SHORT),
                 supportingText = {
@@ -287,9 +447,20 @@ fun AuthContent(
                 }
                 Text(
                     stringResource(
-                        if (isRegister) R.string.auth_action_register
-                        else R.string.auth_action_sign_in,
+                        when {
+                            isRegister -> R.string.auth_action_register
+                            isReset -> R.string.auth_action_reset_password
+                            else -> R.string.auth_action_sign_in
+                        },
                     ),
+                )
+            }
+
+            state.statusMessage?.let { msg ->
+                Text(
+                    text = msg,
+                    color = MaterialTheme.colorScheme.primary,
+                    style = MaterialTheme.typography.bodySmall,
                 )
             }
 
@@ -309,7 +480,7 @@ fun AuthContent(
                 TextButton(onClick = onToggleMode) {
                     Text(
                         stringResource(
-                            if (isRegister) R.string.auth_toggle_to_login
+                            if (isRegister || isReset) R.string.auth_toggle_to_login
                             else R.string.auth_toggle_to_register,
                         ),
                     )
@@ -317,6 +488,19 @@ fun AuthContent(
                 TextButton(onClick = onCancel) {
                     Text(stringResource(R.string.entry_action_cancel))
                 }
+            }
+
+            if (!isReset) {
+                TextButton(onClick = onOpenResetMode) {
+                    Text(stringResource(R.string.auth_forgot_password))
+                }
+            }
+
+            OutlinedButton(
+                onClick = onOpenBackup,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(stringResource(R.string.backup_title))
             }
 
             OutlinedButton(

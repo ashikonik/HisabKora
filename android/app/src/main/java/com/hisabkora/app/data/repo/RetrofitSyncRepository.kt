@@ -1,9 +1,11 @@
 package com.hisabkora.app.data.repo
 
 import com.hisabkora.app.data.api.HisabKoraApi
+import com.hisabkora.app.data.api.dto.ChangePasswordRequest
 import com.hisabkora.app.data.api.dto.ErrorEnvelope
 import com.hisabkora.app.data.api.dto.LoginRequest
 import com.hisabkora.app.data.api.dto.RegisterRequest
+import com.hisabkora.app.data.api.dto.ResetPasswordRequest
 import com.hisabkora.app.data.api.dto.SyncChange
 import com.hisabkora.app.data.api.dto.SyncRequest
 import com.hisabkora.app.data.api.dto.SyncResponse
@@ -73,6 +75,7 @@ class RetrofitSyncRepository @Inject constructor(
      * that the mutex is held, not a per-row status.
      */
     private val inFlight = MutableStateFlow(false)
+    private val oneTimeRecoveryCode = MutableStateFlow<String?>(null)
 
     // ── auth ──────────────────────────────────────────────────────────────────
 
@@ -80,7 +83,7 @@ class RetrofitSyncRepository @Inject constructor(
         email: String,
         password: String,
         displayName: String?,
-    ): Result<Unit> = callAuth {
+    ): Result<Unit> = callResponse {
         api.register(
             RegisterRequest(
                 email = email.trim().lowercase(),
@@ -88,15 +91,22 @@ class RetrofitSyncRepository @Inject constructor(
                 displayName = displayName?.trim()?.takeIf { it.isNotEmpty() },
             )
         )
-    }.map { (token, user) -> tokens.set(token, user.id, user.email) }
+    }.map { auth ->
+        oneTimeRecoveryCode.value = auth.recoveryCode
+        tokens.set(auth.token, auth.user.id, auth.user.email)
+    }
 
-    override suspend fun login(email: String, password: String): Result<Unit> = callAuth {
+    override suspend fun login(email: String, password: String): Result<Unit> = callResponse {
         api.login(LoginRequest(email = email.trim().lowercase(), password = password))
-    }.map { (token, user) -> tokens.set(token, user.id, user.email) }
+    }.map { auth ->
+        oneTimeRecoveryCode.value = null
+        tokens.set(auth.token, auth.user.id, auth.user.email)
+    }
 
     override suspend fun signOut(): Result<Unit> = withContext(io) {
         tokens.clear()
         anchors.clear()
+        oneTimeRecoveryCode.value = null
         // The backlog belongs to the account that created it. Leaving
         // the markers in place would push one user's transactions
         // under the next user's token — a data leak across accounts.
@@ -104,6 +114,49 @@ class RetrofitSyncRepository @Inject constructor(
         // the "this needs pushing" markers go away.
         syncStateDao.deleteAll()
         Result.success(Unit)
+    }
+
+    override fun observeOneTimeRecoveryCode(): Flow<String?> = oneTimeRecoveryCode
+
+    override fun dismissOneTimeRecoveryCode() {
+        oneTimeRecoveryCode.value = null
+    }
+
+    override suspend fun resetPasswordWithRecovery(
+        email: String,
+        recoveryCode: String,
+        newPassword: String,
+    ): Result<String?> = callResponse {
+        api.resetPassword(
+            ResetPasswordRequest(
+                email = email.trim().lowercase(),
+                recoveryCode = recoveryCode.trim(),
+                newPassword = newPassword,
+            ),
+        )
+    }.map { it.nextRecoveryCode }
+
+    override suspend fun regenerateRecoveryCode(): Result<String> {
+        val token = tokens.getToken() ?: return Result.failure(SyncError.InvalidCredentials())
+        return callResponse {
+            api.regenerateRecovery("Bearer $token")
+        }.map { res ->
+            oneTimeRecoveryCode.value = res.recoveryCode
+            res.recoveryCode
+        }
+    }
+
+    override suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+    ): Result<Unit> {
+        val token = tokens.getToken() ?: return Result.failure(SyncError.InvalidCredentials())
+        return callResponse {
+            api.changePassword(
+                authorization = "Bearer $token",
+                body = ChangePasswordRequest(currentPassword = currentPassword, newPassword = newPassword),
+            )
+        }.map { }
     }
 
     /**
@@ -355,17 +408,17 @@ class RetrofitSyncRepository @Inject constructor(
 
     // ── helpers ───────────────────────────────────────────────────────────────
 
-    /** Runs an auth API call, folding every failure mode into [SyncError]. */
-    private suspend fun callAuth(
-        apiCall: suspend () -> Response<com.hisabkora.app.data.api.dto.AuthResponse>,
-    ): Result<Pair<String, com.hisabkora.app.data.api.dto.UserDto>> = try {
+    /** Runs a typed API call, folding every failure mode into [SyncError]. */
+    private suspend fun <T> callResponse(
+        apiCall: suspend () -> Response<T>,
+    ): Result<T> = try {
         val response = apiCall()
         if (response.isSuccessful) {
             val body = response.body()
             if (body == null) {
-                Result.failure(SyncError.Unknown(IllegalStateException("empty auth body")))
+                Result.failure(SyncError.Unknown(IllegalStateException("empty response body")))
             } else {
-                Result.success(body.token to body.user)
+                Result.success(body)
             }
         } else {
             Result.failure(response.toSyncError())

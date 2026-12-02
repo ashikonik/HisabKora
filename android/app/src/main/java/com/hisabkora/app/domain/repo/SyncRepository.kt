@@ -48,6 +48,21 @@ interface SyncRepository {
 
     /** Stream of the device-wide sync status. Emits on subscribe. */
     fun observeSyncState(): Flow<SyncState>
+
+    fun observeOneTimeRecoveryCode(): Flow<String?> = kotlinx.coroutines.flow.flowOf(null)
+
+    fun dismissOneTimeRecoveryCode() {}
+
+    suspend fun resetPasswordWithRecovery(
+        email: String,
+        recoveryCode: String,
+        newPassword: String,
+    ): Result<String?> = Result.failure(SyncError.Unknown())
+
+    suspend fun regenerateRecoveryCode(): Result<String> = Result.failure(SyncError.Unknown())
+
+    suspend fun changePassword(currentPassword: String, newPassword: String): Result<Unit> =
+        Result.failure(SyncError.Unknown())
 }
 
 /**

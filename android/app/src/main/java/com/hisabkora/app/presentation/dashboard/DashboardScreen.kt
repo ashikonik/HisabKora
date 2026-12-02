@@ -86,6 +86,7 @@ fun DashboardScreen(
         onSelectAccount = viewModel::onSelectAccount,
         onToggleUncategorised = viewModel::onToggleUncategorisedOnly,
         onClearFilters = viewModel::clearFilters,
+        onDismissRecoveryCode = viewModel::dismissRecoveryCode,
         modifier = modifier,
     )
 }
@@ -104,6 +105,7 @@ fun DashboardContent(
     onSelectAccount: (AccountTag?) -> Unit = {},
     onToggleUncategorised: () -> Unit = {},
     onClearFilters: () -> Unit = {},
+    onDismissRecoveryCode: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Scaffold(
@@ -149,6 +151,37 @@ fun DashboardContent(
 
             state.syncState?.let { sync ->
                 SyncChip(syncState = sync, onTap = onSyncTap)
+            }
+
+            state.oneTimeRecoveryCode?.let { recoveryCode ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Save offline recovery code (shown once):",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                            Text(
+                                text = recoveryCode,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                        TextButton(onClick = onDismissRecoveryCode) {
+                            Text("I saved it")
+                        }
+                    }
+                }
             }
 
             FilterControls(

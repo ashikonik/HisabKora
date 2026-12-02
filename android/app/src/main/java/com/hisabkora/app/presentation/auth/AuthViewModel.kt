@@ -38,17 +38,27 @@ class AuthViewModel @Inject constructor(
             initialValue = SyncState(),
         )
 
+    val oneTimeRecoveryCode: StateFlow<String?> = repo.observeOneTimeRecoveryCode()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = null,
+        )
+
     private val _events = MutableStateFlow<AuthEvent?>(null)
     val events: StateFlow<AuthEvent?> = _events.asStateFlow()
 
     fun onEmailChange(text: String) =
-        _state.update { it.copy(email = text, errors = AuthUiState.Errors.none(), errorMessage = null) }
+        _state.update { it.copy(email = text, errors = AuthUiState.Errors.none(), errorMessage = null, statusMessage = null) }
 
     fun onPasswordChange(text: String) =
-        _state.update { it.copy(password = text, errors = AuthUiState.Errors.none(), errorMessage = null) }
+        _state.update { it.copy(password = text, errors = AuthUiState.Errors.none(), errorMessage = null, statusMessage = null) }
 
     fun onDisplayNameChange(text: String) =
-        _state.update { it.copy(displayName = text, errors = AuthUiState.Errors.none(), errorMessage = null) }
+        _state.update { it.copy(displayName = text, errors = AuthUiState.Errors.none(), errorMessage = null, statusMessage = null) }
+
+    fun onRecoveryCodeChange(text: String) =
+        _state.update { it.copy(recoveryCode = text, errors = AuthUiState.Errors.none(), errorMessage = null, statusMessage = null) }
 
     fun toggleMode() =
         _state.update {
@@ -60,8 +70,47 @@ class AuthViewModel @Inject constructor(
                 },
                 errors = AuthUiState.Errors.none(),
                 errorMessage = null,
+                statusMessage = null,
             )
         }
+
+    fun openResetPasswordMode() =
+        _state.update {
+            it.copy(
+                mode = AuthUiState.Mode.RESET_PASSWORD,
+                errors = AuthUiState.Errors.none(),
+                errorMessage = null,
+                statusMessage = null,
+            )
+        }
+
+    fun dismissOneTimeRecoveryCode() = repo.dismissOneTimeRecoveryCode()
+
+    fun regenerateRecoveryCode() {
+        viewModelScope.launch {
+            repo.regenerateRecoveryCode().fold(
+                onSuccess = { code ->
+                    _state.update { it.copy(statusMessage = "New recovery code: $code", errorMessage = null) }
+                },
+                onFailure = { err ->
+                    _state.update { it.copy(errorMessage = (err as? SyncError)?.userMessage ?: "Could not regenerate code") }
+                },
+            )
+        }
+    }
+
+    fun changePassword(currentPassword: String, newPassword: String) {
+        viewModelScope.launch {
+            repo.changePassword(currentPassword, newPassword).fold(
+                onSuccess = {
+                    _state.update { it.copy(statusMessage = "Password changed successfully", errorMessage = null) }
+                },
+                onFailure = { err ->
+                    _state.update { it.copy(errorMessage = (err as? SyncError)?.userMessage ?: "Password change failed") }
+                },
+            )
+        }
+    }
 
     fun submit() {
         val s = _state.value
@@ -81,6 +130,9 @@ class AuthViewModel @Inject constructor(
         } else if (password.length < MIN_PASSWORD_LENGTH) {
             errs += AuthUiState.Errors.PASSWORD_TOO_SHORT
         }
+        if (s.mode == AuthUiState.Mode.RESET_PASSWORD && s.recoveryCode.isBlank()) {
+            errs += AuthUiState.Errors.RECOVERY_REQUIRED
+        }
 
         if (errs.isNotEmpty()) {
             _state.update {
@@ -92,6 +144,33 @@ class AuthViewModel @Inject constructor(
         _state.update { it.copy(isSubmitting = true, errors = AuthUiState.Errors.none(), errorMessage = null) }
 
         viewModelScope.launch {
+            if (s.mode == AuthUiState.Mode.RESET_PASSWORD) {
+                val resetRes = repo.resetPasswordWithRecovery(email, s.recoveryCode, password)
+                _state.update { current ->
+                    resetRes.fold(
+                        onSuccess = { nextCode ->
+                            current.copy(
+                                mode = AuthUiState.Mode.SIGN_IN,
+                                password = "",
+                                recoveryCode = "",
+                                isSubmitting = false,
+                                errors = AuthUiState.Errors.none(),
+                                statusMessage = nextCode?.let { "Password updated. New recovery code: $it" }
+                                    ?: "Password updated. Sign in now.",
+                            )
+                        },
+                        onFailure = { err ->
+                            current.copy(
+                                isSubmitting = false,
+                                errors = AuthUiState.Errors.of(AuthUiState.Errors.SUBMIT_FAILED),
+                                errorMessage = (err as? SyncError)?.userMessage ?: "Invalid recovery code",
+                            )
+                        },
+                    )
+                }
+                return@launch
+            }
+
             val result = if (s.mode == AuthUiState.Mode.REGISTER) {
                 repo.register(
                     email = email,

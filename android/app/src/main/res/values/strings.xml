@@ -112,6 +112,29 @@
     <string name="auth_error_email_required">Enter your email address</string>
     <string name="auth_error_email_invalid">That does not look like an email address</string>
     <string name="auth_error_password_required">Enter your password</string>
+    <string name="auth_label_recovery_code">Recovery code</string>
+    <string name="auth_action_reset_password">Reset password</string>
+    <string name="auth_forgot_password">Forgot password? Reset with recovery code</string>
+    <string name="auth_change_password">Change password</string>
+    <string name="auth_regenerate_recovery">Regenerate offline recovery code</string>
+
+    <!-- Backup & Google Drive -->
+    <string name="backup_title">Encrypted Backup &amp; Drive</string>
+    <string name="backup_e2e_heading">WhatsApp-style End-to-End Encrypted Backup</string>
+    <string name="backup_never">Never backed up</string>
+    <string name="backup_passphrase_title">Backup encryption passphrase</string>
+    <string name="backup_passphrase_label">Backup passphrase (min 6 chars)</string>
+    <string name="backup_passphrase_save">Save passphrase</string>
+    <string name="backup_drive_title">Google Drive (Private appDataFolder)</string>
+    <string name="backup_drive_not_configured">Google Drive Client ID is not configured yet in android/local.properties (hisabkora.googleDriveClientId). See docs/google-drive-setup.md, or use local .hkbak backup below.</string>
+    <string name="backup_drive_connect">Connect Google Drive</string>
+    <string name="backup_drive_disconnect">Disconnect Drive</string>
+    <string name="backup_now">Back up now</string>
+    <string name="backup_restore">Restore</string>
+    <string name="backup_wifi_only">Back up over Wi-Fi only</string>
+    <string name="backup_local_title">Offline .hkbak File Snapshot</string>
+    <string name="backup_local_export">Export .hkbak</string>
+    <string name="backup_local_import">Restore .hkbak</string>
 
     <!-- Needs review & SMS import -->
     <string name="review_title">Needs Review</string>

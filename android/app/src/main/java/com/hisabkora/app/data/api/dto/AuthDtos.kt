@@ -35,6 +35,36 @@ data class LoginRequest(
 data class AuthResponse(
     val token: String,
     val user: UserDto,
+    val recoveryCode: String? = null,
+)
+
+@Serializable
+data class ResetPasswordRequest(
+    val email: String,
+    val recoveryCode: String,
+    val newPassword: String,
+)
+
+@Serializable
+data class ResetPasswordResponse(
+    val ok: Boolean,
+    val nextRecoveryCode: String? = null,
+)
+
+@Serializable
+data class ChangePasswordRequest(
+    val currentPassword: String,
+    val newPassword: String,
+)
+
+@Serializable
+data class RecoveryCodeResponse(
+    val recoveryCode: String,
+)
+
+@Serializable
+data class OkResponse(
+    val ok: Boolean,
 )
 
 @Serializable

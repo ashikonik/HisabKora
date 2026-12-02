@@ -17,6 +17,7 @@ data class AuthUiState(
     val email: String = "",
     val password: String = "",
     val displayName: String = "",
+    val recoveryCode: String = "",
     val isSubmitting: Boolean = false,
     /** Bitmask of active [Errors]; use [Errors.of] and [Errors.isActive]. */
     val errors: Int = Errors.NONE.bit,
@@ -27,8 +28,9 @@ data class AuthUiState(
      * "something went wrong".
      */
     val errorMessage: String? = null,
+    val statusMessage: String? = null,
 ) {
-    enum class Mode { SIGN_IN, REGISTER }
+    enum class Mode { SIGN_IN, REGISTER, RESET_PASSWORD }
 
     /**
      * Field-level errors. Bit flags so multiple can be active at once
@@ -40,7 +42,8 @@ data class AuthUiState(
         EMAIL_INVALID(1 shl 1),
         PASSWORD_REQUIRED(1 shl 2),
         PASSWORD_TOO_SHORT(1 shl 3),
-        SUBMIT_FAILED(1 shl 4);
+        SUBMIT_FAILED(1 shl 4),
+        RECOVERY_REQUIRED(1 shl 5);
 
         companion object {
             fun none(): Int = NONE.bit

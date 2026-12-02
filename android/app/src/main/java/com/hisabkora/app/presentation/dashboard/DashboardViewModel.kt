@@ -5,8 +5,10 @@ import androidx.lifecycle.viewModelScope
 import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionCategory
+import com.hisabkora.app.domain.repo.AuthState
 import com.hisabkora.app.domain.repo.SyncRepository
 import com.hisabkora.app.domain.repo.TransactionRepository
+import com.hisabkora.app.domain.sync.SyncState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -15,6 +17,14 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import javax.inject.Inject
+
+private data class RawDashboardSnapshot(
+    val rows: List<Transaction>,
+    val balance: Long,
+    val auth: AuthState,
+    val sync: SyncState?,
+    val recoveryCode: String?,
+)
 
 private data class LedgerFilter(
     val searchQuery: String = "",
@@ -33,23 +43,29 @@ class DashboardViewModel @Inject constructor(
 
     val state: StateFlow<DashboardUiState> =
         combine(
-            repo.observeAll(),
-            repo.observeBalance(),
-            syncRepo.observeAuthState(),
-            syncRepo.observeSyncState(),
+            combine(
+                repo.observeAll(),
+                repo.observeBalance(),
+                syncRepo.observeAuthState(),
+                syncRepo.observeSyncState(),
+                syncRepo.observeOneTimeRecoveryCode(),
+            ) { rows, balance, auth, sync, rec ->
+                RawDashboardSnapshot(rows, balance, auth, sync, rec)
+            },
             filter,
-        ) { rows, balance, auth, sync, activeFilter ->
-            val filteredRows = applyFilter(rows, activeFilter)
+        ) { snap, activeFilter ->
+            val filteredRows = applyFilter(snap.rows, activeFilter)
             DashboardUiState(
                 isLoading = false,
                 transactions = filteredRows,
-                balanceMinor = balance,
+                balanceMinor = snap.balance,
                 searchQuery = activeFilter.searchQuery,
                 selectedCategory = activeFilter.selectedCategory,
                 selectedAccount = activeFilter.selectedAccount,
                 onlyUncategorised = activeFilter.onlyUncategorised,
-                authState = auth,
-                syncState = sync,
+                authState = snap.auth,
+                syncState = snap.sync,
+                oneTimeRecoveryCode = snap.recoveryCode,
             )
         }.stateIn(
             scope = viewModelScope,
@@ -75,6 +91,8 @@ class DashboardViewModel @Inject constructor(
     fun clearFilters() {
         filter.value = LedgerFilter()
     }
+
+    fun dismissRecoveryCode() = syncRepo.dismissOneTimeRecoveryCode()
 
     private fun applyFilter(rows: List<Transaction>, f: LedgerFilter): List<Transaction> {
         val q = f.searchQuery.trim().lowercase()

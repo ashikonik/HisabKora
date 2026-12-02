@@ -106,7 +106,7 @@ android {
 
     testOptions {
         unitTests.all {
-            it.maxHeapSize = "384m"
+            it.maxHeapSize = "320m"
             it.forkEvery = 0
         }
     }
