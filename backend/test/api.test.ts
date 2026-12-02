@@ -12,7 +12,7 @@ import type { Config } from '../src/config.js';
 import type { Database } from '../src/db/index.js';
 import { createDatabase } from '../src/db/index.js';
 import { applySchema } from '../src/db/ddl.js';
-import { transactions, users } from '../src/db/schema.js';
+import { merchantCategoryRules, transactions, users } from '../src/db/schema.js';
 
 const TEST_DB_URL =
   process.env.DATABASE_URL ?? 'postgres://hisabkora:hisabkora@localhost:5432/hisabkora_test';
@@ -52,11 +52,13 @@ beforeAll(async () => {
   dbHandle = createDatabase(config);
   app = await buildApp({ config, db: dbHandle.db });
   await app.ready();
+  await dbHandle.db.delete(merchantCategoryRules);
   await dbHandle.db.delete(transactions);
   await dbHandle.db.delete(users);
 });
 
 beforeEach(async () => {
+  await dbHandle.db.delete(merchantCategoryRules);
   await dbHandle.db.delete(transactions);
   await dbHandle.db.delete(users);
 });
@@ -517,5 +519,113 @@ describe('transactions', () => {
       headers: { authorization: `Bearer ${a.token}` },
     });
     expect(aSees.json().transactions).toHaveLength(0);
+  });
+
+  it('supports REST CRUD, filtering, auto-categorization, and sync tombstone propagation', async () => {
+    const { token } = await register('crud@example.test');
+    const other = await register('other-crud@example.test');
+
+    const created = await app.inject({
+      method: 'POST',
+      url: '/api/v1/transactions',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        kind: 'EXPENSE',
+        amountMinor: 150000,
+        merchant: 'DESCO Prepaid',
+        accountTag: 'BKASH',
+        occurredAt: '2026-10-10T09:00:00.000Z',
+      },
+    });
+    expect(created.statusCode, created.body).toBe(201);
+    const createdTx = created.json().transaction;
+    expect(createdTx.amountMinor).toBe(-150000);
+    expect(createdTx.category).toBe('UTILITIES');
+    expect(createdTx.accountTag).toBe('BKASH');
+
+    // Cross-user patch is rejected with 404
+    const crossPatch = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/transactions/${createdTx.id}`,
+      headers: { authorization: `Bearer ${other.token}` },
+      payload: { merchant: 'Hijacked' },
+    });
+    expect(crossPatch.statusCode).toBe(404);
+
+    // Owner updates category and remembers merchant rule
+    const patched = await app.inject({
+      method: 'PATCH',
+      url: `/api/v1/transactions/${createdTx.id}`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        merchant: 'Local Corner Shop',
+        category: 'SHOPPING',
+        accountTag: 'CASH',
+        rememberCategory: true,
+      },
+    });
+    expect(patched.statusCode, patched.body).toBe(200);
+    expect(patched.json().transaction.category).toBe('SHOPPING');
+
+    // Subsequent transaction with same merchant inherits remembered rule
+    const second = await app.inject({
+      method: 'POST',
+      url: '/api/v1/transactions',
+      headers: { authorization: `Bearer ${token}` },
+      payload: {
+        kind: 'EXPENSE',
+        amountMinor: 5000,
+        merchant: '  local corner shop ',
+        occurredAt: '2026-10-11T09:00:00.000Z',
+      },
+    });
+    expect(second.statusCode).toBe(201);
+    expect(second.json().transaction.category).toBe('SHOPPING');
+
+    // Filter by query + category
+    const filtered = await app.inject({
+      method: 'GET',
+      url: '/api/v1/transactions?category=SHOPPING&q=corner',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(filtered.statusCode).toBe(200);
+    expect(filtered.json().transactions).toHaveLength(2);
+
+    // Delete via REST and confirm sync surfaces tombstone for Android
+    const del = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/transactions/${createdTx.id}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(del.statusCode).toBe(200);
+
+    const listAfterDel = await app.inject({
+      method: 'GET',
+      url: '/api/v1/transactions',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(listAfterDel.json().transactions).toHaveLength(1);
+
+    const pullAfterDel = await sync(token, { since: null, changes: [] });
+    const tomb = pullAfterDel.json().transactions.find(
+      (row: { id: string }) => row.id === createdTx.id,
+    );
+    expect(tomb).toMatchObject({ id: createdTx.id, deleted: true });
+
+    // Category rule management endpoints
+    const rulesList = await app.inject({
+      method: 'GET',
+      url: '/api/v1/category-rules',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(rulesList.statusCode).toBe(200);
+    expect(rulesList.json().rules).toHaveLength(1);
+
+    const ruleDel = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/category-rules/${encodeURIComponent('local corner shop')}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(ruleDel.statusCode).toBe(200);
   });
 });

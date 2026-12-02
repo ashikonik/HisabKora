@@ -51,6 +51,37 @@ export const SCHEMA_STATEMENTS = [
     CREATE INDEX IF NOT EXISTS transactions_user_updated_idx
       ON transactions (user_id, updated_at);
   `,
+  `
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_code_hash TEXT;
+  `,
+  `
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'UNCATEGORISED';
+  `,
+  `
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS account_tag TEXT NOT NULL DEFAULT 'CASH';
+  `,
+  `
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS txn_id TEXT;
+  `,
+  `
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS fee_minor BIGINT NOT NULL DEFAULT 0;
+  `,
+  `
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS reported_balance_minor BIGINT;
+  `,
+  `
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS needs_review BOOLEAN NOT NULL DEFAULT false;
+  `,
+  `
+    CREATE TABLE IF NOT EXISTS merchant_category_rules (
+      user_id          UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      merchant_key     TEXT NOT NULL,
+      display_merchant TEXT NOT NULL,
+      category         TEXT NOT NULL,
+      updated_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+      PRIMARY KEY (user_id, merchant_key)
+    );
+  `,
   // Repair rows written by the old absolute-amount client. The canonical
   // storage representation is signed (income +, expense −), so a positive
   // expense is provably legacy data rather than a valid row. Idempotent:

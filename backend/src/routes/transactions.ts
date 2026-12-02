@@ -1,29 +1,73 @@
+import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
-import { and, asc, desc, eq, gt, inArray, isNull, lte, or } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  gte,
+  ilike,
+  inArray,
+  isNull,
+  lte,
+  or,
+} from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/index.js';
-import { transactions } from '../db/schema.js';
+import { transactions, type TransactionRow } from '../db/schema.js';
+import {
+  ACCOUNT_TAGS,
+  inferCategory,
+  TRANSACTION_CATEGORIES,
+  TRANSACTION_SOURCES,
+} from '../domain/category.js';
+import { resolveTransactionCategory, saveMerchantRule } from './categoryRules.js';
 
-/**
- * Wire format for a transaction. Mirrors the Android domain model.
- * Amounts are signed minor units (paisa for BDT), income positive /
- * expense negative, so the SQL SUM() is the balance with no sign flipping.
- */
-const TransactionSchema = z.object({
-  id: z.string().uuid(),
+const TransactionWireFields = {
   kind: z.enum(['INCOME', 'EXPENSE']),
   amountMinor: z.number().int(),
   currency: z.string().length(3).default('BDT'),
   merchant: z.string().min(1).max(120),
+  category: z.enum(TRANSACTION_CATEGORIES).optional(),
+  accountTag: z.enum(ACCOUNT_TAGS).default('CASH'),
   note: z.string().max(500).nullable().optional(),
   occurredAt: z.string().datetime(),
+  source: z.enum(TRANSACTION_SOURCES).default('MANUAL'),
+  txnId: z.string().max(120).nullable().optional(),
+  feeMinor: z.number().int().min(0).default(0),
+  reportedBalanceMinor: z.number().int().nullable().optional(),
+  needsReview: z.boolean().default(false),
+};
+
+const TransactionSchema = z.object({
+  id: z.string().uuid(),
+  ...TransactionWireFields,
 });
 
-/**
- * A tombstone needs only the id. The SQL row is soft-deleted, so the
- * client does not need to retain the full transaction body merely to
- * delete it — which matters because the local Room row is already gone.
- */
+const CreateTransactionSchema = z.object({
+  id: z.string().uuid().optional(),
+  ...TransactionWireFields,
+  rememberCategory: z.boolean().default(false),
+});
+
+const PatchTransactionSchema = z.object({
+  kind: z.enum(['INCOME', 'EXPENSE']).optional(),
+  amountMinor: z.number().int().optional(),
+  currency: z.string().length(3).optional(),
+  merchant: z.string().min(1).max(120).optional(),
+  category: z.enum(TRANSACTION_CATEGORIES).optional(),
+  accountTag: z.enum(ACCOUNT_TAGS).optional(),
+  note: z.string().max(500).nullable().optional(),
+  occurredAt: z.string().datetime().optional(),
+  needsReview: z.boolean().optional(),
+  rememberCategory: z.boolean().default(false),
+});
+
+const IdParamSchema = z.object({
+  id: z.string().uuid(),
+});
+
 const TombstoneSchema = z.object({
   id: z.string().uuid(),
   deleted: z.literal(true),
@@ -38,65 +82,49 @@ const UpsertSchema = TransactionSchema.extend({
 const SyncChangeSchema = z.union([TombstoneSchema, UpsertSchema]);
 
 const SyncPushSchema = z.object({
-  /**
-   * ISO timestamp — the device only sends rows changed since this point.
-   * Optional because a first sync has no anchor and the Android client
-   * omits null fields (`explicitNulls = false`).
-   */
   since: z.string().datetime().nullable().optional(),
-  /** Tie-breaker for rows sharing the same `updatedAt` at a page boundary. */
   sinceId: z.string().uuid().nullable().optional(),
   changes: z.array(SyncChangeSchema).max(500),
-  /** Optional page size, mainly so the integration suite can exercise paging. */
   limit: z.coerce.number().int().min(1).max(500).default(500),
 });
 
-const SyncQuerySchema = z.object({
+const ListQuerySchema = z.object({
   since: z.string().datetime().optional(),
+  category: z.enum(TRANSACTION_CATEGORIES).optional(),
+  accountTag: z.enum(ACCOUNT_TAGS).optional(),
+  source: z.enum(TRANSACTION_SOURCES).optional(),
+  needsReview: z.enum(['true', 'false']).optional(),
+  from: z.string().datetime().optional(),
+  to: z.string().datetime().optional(),
+  q: z.string().max(120).optional(),
   limit: z.coerce.number().int().min(1).max(500).default(200),
+  offset: z.coerce.number().int().min(0).default(0),
 });
 
 type ApiChange = z.infer<typeof SyncChangeSchema>;
 
-function toApi(row: {
-  id: string;
-  kind: string;
-  amountMinor: bigint;
-  currency: string;
-  merchant: string;
-  note: string | null;
-  occurredAt: Date;
-  updatedAt: Date;
-  deletedAt: Date | null;
-}): {
-  id: string;
-  kind: 'INCOME' | 'EXPENSE';
-  amountMinor: number;
-  currency: string;
-  merchant: string;
-  note: string | null;
-  occurredAt: string;
-  updatedAt: string;
-  deleted: boolean;
-} {
+function toApi(row: TransactionRow) {
   return {
     id: row.id,
     kind: row.kind as 'INCOME' | 'EXPENSE',
     amountMinor: Number(row.amountMinor),
     currency: row.currency,
     merchant: row.merchant,
+    category: row.category,
+    accountTag: row.accountTag,
     note: row.note,
     occurredAt: row.occurredAt.toISOString(),
+    source: row.source,
+    txnId: row.txnId,
+    feeMinor: Number(row.feeMinor),
+    reportedBalanceMinor:
+      row.reportedBalanceMinor !== null ? Number(row.reportedBalanceMinor) : null,
+    needsReview: row.needsReview,
     updatedAt: row.updatedAt.toISOString(),
     deleted: row.deletedAt !== null,
   };
 }
 
-/**
- * The canonical storage sign is derived from `kind`, never trusted from
- * the wire. Old clients sent absolute amounts; the repair migration also
- * fixes rows that already landed that way.
- */
 function signedAmountMinor(amountMinor: number, kind: 'INCOME' | 'EXPENSE'): bigint {
   const magnitude = BigInt(Math.abs(amountMinor));
   return kind === 'INCOME' ? magnitude : -magnitude;
@@ -104,8 +132,6 @@ function signedAmountMinor(amountMinor: number, kind: 'INCOME' | 'EXPENSE'): big
 
 function changeTimestamp(change: ApiChange, serverNow: Date): Date {
   const requested = change.updatedAt ? new Date(change.updatedAt) : serverNow;
-  // Client clocks are untrusted. A timestamp in the future would otherwise
-  // win every conflict forever and poison every other device's cursor.
   return requested > serverNow ? serverNow : requested;
 }
 
@@ -115,7 +141,6 @@ export async function transactionRoutes(
 ): Promise<void> {
   const { db } = opts;
 
-  // Every route here requires a verified JWT.
   app.addHook('onRequest', async (req, reply) => {
     if (req.url === '/api/v1/health') return;
     try {
@@ -126,31 +151,217 @@ export async function transactionRoutes(
   });
 
   app.get('/api/v1/transactions', async (req) => {
-    const q = SyncQuerySchema.safeParse(req.query);
+    const q = ListQuerySchema.safeParse(req.query);
     if (!q.success) return { transactions: [], serverTime: new Date().toISOString() };
 
     const userId = (req.user as { sub: string }).sub;
-    const sinceDate = q.data.since ? new Date(q.data.since) : null;
+    const filters = [
+      eq(transactions.userId, userId),
+      isNull(transactions.deletedAt),
+      ...(q.data.since ? [gt(transactions.updatedAt, new Date(q.data.since))] : []),
+      ...(q.data.category ? [eq(transactions.category, q.data.category)] : []),
+      ...(q.data.accountTag ? [eq(transactions.accountTag, q.data.accountTag)] : []),
+      ...(q.data.source ? [eq(transactions.source, q.data.source)] : []),
+      ...(q.data.needsReview !== undefined
+        ? [eq(transactions.needsReview, q.data.needsReview === 'true')]
+        : []),
+      ...(q.data.from ? [gte(transactions.occurredAt, new Date(q.data.from))] : []),
+      ...(q.data.to ? [lte(transactions.occurredAt, new Date(q.data.to))] : []),
+      ...(q.data.q && q.data.q.trim().length > 0
+        ? [
+            or(
+              ilike(transactions.merchant, `%${q.data.q.trim()}%`),
+              ilike(transactions.note, `%${q.data.q.trim()}%`),
+            ),
+          ]
+        : []),
+    ];
 
-    // The user-facing list hides soft-deleted rows. Sync still includes
-    // them so a device that never saw a tombstone can reconcile.
     const rows = await db
       .select()
       .from(transactions)
-      .where(
-        and(
-          eq(transactions.userId, userId),
-          isNull(transactions.deletedAt),
-          ...(sinceDate ? [gt(transactions.updatedAt, sinceDate)] : []),
-        ),
-      )
-      .orderBy(desc(transactions.occurredAt))
-      .limit(q.data.limit);
+      .where(and(...filters))
+      .orderBy(desc(transactions.occurredAt), desc(transactions.id))
+      .limit(q.data.limit)
+      .offset(q.data.offset);
 
     return {
       transactions: rows.map(toApi),
       serverTime: new Date().toISOString(),
     };
+  });
+
+  app.post('/api/v1/transactions', async (req, reply) => {
+    const userId = (req.user as { sub: string }).sub;
+    const body = CreateTransactionSchema.safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'invalid_request', issues: body.error.issues });
+    }
+    if (body.data.amountMinor === 0) {
+      return reply.code(400).send({ error: 'invalid_request', message: 'amountMinor must be non-zero' });
+    }
+
+    const id = body.data.id ?? crypto.randomUUID();
+    const [existing] = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(eq(transactions.id, id))
+      .limit(1);
+    if (existing) {
+      return reply.code(409).send({ error: 'id_collision' });
+    }
+
+    const category = await resolveTransactionCategory(
+      db,
+      userId,
+      {
+        merchant: body.data.merchant,
+        kind: body.data.kind,
+        note: body.data.note,
+        requestedCategory: body.data.category,
+      },
+      inferCategory,
+    );
+
+    const now = new Date();
+    const [created] = await db
+      .insert(transactions)
+      .values({
+        id,
+        userId,
+        kind: body.data.kind,
+        amountMinor: signedAmountMinor(body.data.amountMinor, body.data.kind),
+        currency: body.data.currency,
+        merchant: body.data.merchant.trim(),
+        category,
+        accountTag: body.data.accountTag,
+        note: body.data.note?.trim() || null,
+        occurredAt: new Date(body.data.occurredAt),
+        source: body.data.source,
+        txnId: body.data.txnId ?? null,
+        feeMinor: BigInt(body.data.feeMinor),
+        reportedBalanceMinor:
+          body.data.reportedBalanceMinor !== undefined && body.data.reportedBalanceMinor !== null
+            ? BigInt(body.data.reportedBalanceMinor)
+            : null,
+        needsReview: body.data.needsReview,
+        updatedAt: now,
+      })
+      .returning();
+
+    if (!created) throw new Error('transaction_insert_failed');
+
+    if (body.data.rememberCategory && category !== 'UNCATEGORISED') {
+      await saveMerchantRule(db, userId, body.data.merchant, category);
+    }
+
+    return reply.code(201).send({ transaction: toApi(created) });
+  });
+
+  app.patch('/api/v1/transactions/:id', async (req, reply) => {
+    const userId = (req.user as { sub: string }).sub;
+    const params = IdParamSchema.safeParse(req.params);
+    if (!params.success) {
+      return reply.code(400).send({ error: 'invalid_id' });
+    }
+    const body = PatchTransactionSchema.safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send({ error: 'invalid_request', issues: body.error.issues });
+    }
+
+    const [current] = await db
+      .select()
+      .from(transactions)
+      .where(
+        and(
+          eq(transactions.id, params.data.id),
+          eq(transactions.userId, userId),
+          isNull(transactions.deletedAt),
+        ),
+      )
+      .limit(1);
+
+    if (!current) {
+      return reply.code(404).send({ error: 'not_found' });
+    }
+
+    const nextKind = (body.data.kind ?? current.kind) as 'INCOME' | 'EXPENSE';
+    const nextAmount =
+      body.data.amountMinor !== undefined
+        ? signedAmountMinor(body.data.amountMinor, nextKind)
+        : signedAmountMinor(Number(current.amountMinor), nextKind);
+    if (nextAmount === 0n) {
+      return reply.code(400).send({ error: 'invalid_request', message: 'amountMinor must be non-zero' });
+    }
+
+    const nextMerchant = body.data.merchant?.trim() ?? current.merchant;
+    const nextCategory = body.data.category ?? current.category;
+    const now = new Date();
+
+    const [updated] = await db
+      .update(transactions)
+      .set({
+        kind: nextKind,
+        amountMinor: nextAmount,
+        currency: body.data.currency ?? current.currency,
+        merchant: nextMerchant,
+        category: nextCategory,
+        accountTag: body.data.accountTag ?? current.accountTag,
+        note: body.data.note !== undefined ? (body.data.note?.trim() || null) : current.note,
+        occurredAt: body.data.occurredAt ? new Date(body.data.occurredAt) : current.occurredAt,
+        needsReview: body.data.needsReview ?? current.needsReview,
+        updatedAt: now,
+      })
+      .where(
+        and(
+          eq(transactions.id, params.data.id),
+          eq(transactions.userId, userId),
+          isNull(transactions.deletedAt),
+        ),
+      )
+      .returning();
+
+    if (!updated) {
+      return reply.code(404).send({ error: 'not_found' });
+    }
+
+    if (body.data.rememberCategory && nextCategory !== 'UNCATEGORISED') {
+      await saveMerchantRule(
+        db,
+        userId,
+        nextMerchant,
+        nextCategory as (typeof TRANSACTION_CATEGORIES)[number],
+      );
+    }
+
+    return reply.code(200).send({ transaction: toApi(updated) });
+  });
+
+  app.delete('/api/v1/transactions/:id', async (req, reply) => {
+    const userId = (req.user as { sub: string }).sub;
+    const params = IdParamSchema.safeParse(req.params);
+    if (!params.success) {
+      return reply.code(400).send({ error: 'invalid_id' });
+    }
+
+    const now = new Date();
+    const deleted = await db
+      .update(transactions)
+      .set({ deletedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(transactions.id, params.data.id),
+          eq(transactions.userId, userId),
+          isNull(transactions.deletedAt),
+        ),
+      )
+      .returning({ id: transactions.id });
+
+    if (deleted.length === 0) {
+      return reply.code(404).send({ error: 'not_found' });
+    }
+
+    return reply.code(200).send({ deleted: true, id: params.data.id });
   });
 
   app.post('/api/v1/transactions/sync', async (req, reply) => {
@@ -167,10 +378,6 @@ export async function transactionRoutes(
     for (const change of body.data.changes) {
       const incomingUpdatedAt = changeTimestamp(change, serverNow);
 
-      // Look up by id alone. The primary key is global, so a user who
-      // pushes another user's UUID must be rejected before the upsert —
-      // filtering this SELECT by userId would hide the collision and let
-      // ON CONFLICT reassign ownership.
       const [existing] = await db
         .select({ userId: transactions.userId, updatedAt: transactions.updatedAt })
         .from(transactions)
@@ -183,14 +390,11 @@ export async function transactionRoutes(
       }
 
       if (existing && existing.updatedAt > incomingUpdatedAt) {
-        // The server already knows about this id and has a newer version.
-        // Reject the change; the client should re-pull and reconcile.
         conflicts.push({ id: change.id, reason: 'server_newer' });
         continue;
       }
 
       if (change.deleted === true) {
-        // Soft delete — preserve the row for tombstone replay.
         const deleted = await db
           .update(transactions)
           .set({ deletedAt: serverNow, updatedAt: incomingUpdatedAt })
@@ -210,12 +414,18 @@ export async function transactionRoutes(
         continue;
       }
 
-      // Last-write-wins on merchant/note/amount/occurredAt using the
-      // client-provided updatedAt. A future slice adds field-level conflict
-      // resolution; for now the server accepts a change that is at least as
-      // new as the copy it holds. `setWhere` is the guard on DO UPDATE —
-      // `targetWhere` only narrows the conflict target.
+      const category = change.category ?? inferCategory({
+        merchant: change.merchant,
+        kind: change.kind,
+        note: change.note,
+      });
+
       const occurredAt = new Date(change.occurredAt);
+      const reportedBalance =
+        change.reportedBalanceMinor !== undefined && change.reportedBalanceMinor !== null
+          ? BigInt(change.reportedBalanceMinor)
+          : null;
+
       const written = await db
         .insert(transactions)
         .values({
@@ -225,8 +435,15 @@ export async function transactionRoutes(
           amountMinor: signedAmountMinor(change.amountMinor, change.kind),
           currency: change.currency,
           merchant: change.merchant,
+          category,
+          accountTag: change.accountTag,
           note: change.note ?? null,
           occurredAt,
+          source: change.source,
+          txnId: change.txnId ?? null,
+          feeMinor: BigInt(change.feeMinor),
+          reportedBalanceMinor: reportedBalance,
+          needsReview: change.needsReview,
           updatedAt: incomingUpdatedAt,
         })
         .onConflictDoUpdate({
@@ -240,8 +457,15 @@ export async function transactionRoutes(
             amountMinor: signedAmountMinor(change.amountMinor, change.kind),
             currency: change.currency,
             merchant: change.merchant,
+            category,
+            accountTag: change.accountTag,
             note: change.note ?? null,
             occurredAt,
+            source: change.source,
+            txnId: change.txnId ?? null,
+            feeMinor: BigInt(change.feeMinor),
+            reportedBalanceMinor: reportedBalance,
+            needsReview: change.needsReview,
             deletedAt: null,
             updatedAt: incomingUpdatedAt,
           },
@@ -255,9 +479,6 @@ export async function transactionRoutes(
       applied.push(change.id);
     }
 
-    // Reply with rows the client may not yet know about. Filtering happens
-    // in SQL *before* the limit; otherwise 500 old rows can crowd out the
-    // one changed row the device actually needs.
     const rawSince = body.data.since ? new Date(body.data.since) : null;
     const sinceDate = rawSince && rawSince > serverNow ? serverNow : rawSince;
     const sinceId = body.data.sinceId ?? null;
@@ -282,15 +503,9 @@ export async function transactionRoutes(
           ...(afterCursor ? [afterCursor] : []),
         ),
       )
-      // Ascending so a truncated page advances the cursor monotonically.
-      // Tombstones are included deliberately: a device that has never seen
-      // the row still needs the delete to converge.
       .orderBy(asc(transactions.updatedAt), asc(transactions.id))
       .limit(body.data.limit);
 
-    // A conflict is only actionable if the client receives the server's
-    // winning row. It may predate the client's `since` cursor, so append it
-    // explicitly rather than relying on the page query to include it.
     const conflictIds = conflicts.map((c) => c.id);
     const conflictRows = conflictIds.length > 0
       ? await db
@@ -309,9 +524,6 @@ export async function transactionRoutes(
       ...conflictRows.filter((row) => !returnedIds.has(row.id)),
     ];
 
-    // The continuation cursor is the composite `(updatedAt, id)` of the
-    // last row in the page. A timestamp alone would permanently skip rows
-    // that share a millisecond with the page boundary.
     const last = remoteRows.length > 0
       ? remoteRows[remoteRows.length - 1]!
       : null;

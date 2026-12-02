@@ -1,7 +1,9 @@
 import {
   bigint,
+  boolean,
   index,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -23,6 +25,7 @@ export const users = pgTable(
     email: text('email').notNull(),
     passwordHash: text('password_hash').notNull(),
     displayName: text('display_name'),
+    recoveryCodeHash: text('recovery_code_hash'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -46,9 +49,15 @@ export const transactions = pgTable(
     amountMinor: bigint('amount_minor', { mode: 'bigint' }).notNull(),
     currency: text('currency').notNull().default('BDT'),
     merchant: text('merchant').notNull(),
+    category: text('category').notNull().default('UNCATEGORISED'),
+    accountTag: text('account_tag').notNull().default('CASH'),
     note: text('note'),
     occurredAt: timestamp('occurred_at', { withTimezone: true }).notNull(),
     source: text('source').notNull().default('MANUAL'), // MANUAL | OCR | SMS
+    txnId: text('txn_id'),
+    feeMinor: bigint('fee_minor', { mode: 'bigint' }).notNull().default(0n),
+    reportedBalanceMinor: bigint('reported_balance_minor', { mode: 'bigint' }),
+    needsReview: boolean('needs_review').notNull().default(false),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
@@ -59,6 +68,22 @@ export const transactions = pgTable(
   }),
 );
 
+export const merchantCategoryRules = pgTable(
+  'merchant_category_rules',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    merchantKey: text('merchant_key').notNull(),
+    displayMerchant: text('display_merchant').notNull(),
+    category: text('category').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.userId, t.merchantKey] }),
+  }),
+);
+
 export const transactionsRelations = relations(transactions, ({ one }) => ({
   user: one(users, { fields: [transactions.userId], references: [users.id] }),
 }));
@@ -66,3 +91,4 @@ export const transactionsRelations = relations(transactions, ({ one }) => ({
 export type UserRow = typeof users.$inferSelect;
 export type TransactionRow = typeof transactions.$inferSelect;
 export type NewTransactionRow = typeof transactions.$inferInsert;
+export type MerchantCategoryRuleRow = typeof merchantCategoryRules.$inferSelect;

@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import type { Config } from './config.js';
 import { createDatabase, type Database } from './db/index.js';
 import { authRoutes } from './routes/auth.js';
+import { categoryRuleRoutes } from './routes/categoryRules.js';
 import { transactionRoutes } from './routes/transactions.js';
 
 const require = createRequire(import.meta.url);
@@ -75,6 +76,7 @@ export async function buildApp({ config, db, log = false }: BuildOpts): Promise<
 
   await app.register(authRoutes, { db, prefix: '' });
   await app.register(transactionRoutes, { db, prefix: '' });
+  await app.register(categoryRuleRoutes, { db, prefix: '' });
 
   return app;
 }
