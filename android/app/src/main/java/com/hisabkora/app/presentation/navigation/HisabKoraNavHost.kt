@@ -6,6 +6,8 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -18,6 +20,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -79,10 +83,12 @@ fun HisabKoraNavHost(
     modifier: Modifier = Modifier,
     navController: NavHostController = rememberNavController(),
     onSyncTap: () -> Unit = {},
+    navBadgeViewModel: NavBadgeViewModel = hiltViewModel(),
 ) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
     var selectedAccountFilter by remember { mutableStateOf<AccountTag?>(null) }
+    val reviewCount by navBadgeViewModel.reviewActionableCount.collectAsStateWithLifecycle()
 
     val showBottomBar = currentRoute == Routes.DASHBOARD ||
         currentRoute == Routes.ACCOUNTS ||
@@ -135,7 +141,19 @@ fun HisabKoraNavHost(
                                 launchSingleTop = true
                             }
                         },
-                        icon = { Icon(Icons.Filled.Notifications, contentDescription = null) },
+                        icon = {
+                            BadgedBox(
+                                badge = {
+                                    if (reviewCount > 0) {
+                                        Badge {
+                                            Text(if (reviewCount > 99) "99+" else reviewCount.toString())
+                                        }
+                                    }
+                                },
+                            ) {
+                                Icon(Icons.Filled.Notifications, contentDescription = null)
+                            }
+                        },
                         label = { Text(stringResource(R.string.nav_review)) },
                     )
                 }
@@ -155,6 +173,7 @@ fun HisabKoraNavHost(
                     onSyncTap = onSyncTap,
                     onTransactionClick = { id -> navController.navigate(Routes.detail(id)) },
                     initialAccountFilter = selectedAccountFilter,
+                    onConsumeAccountFilter = { selectedAccountFilter = null },
                 )
             }
 

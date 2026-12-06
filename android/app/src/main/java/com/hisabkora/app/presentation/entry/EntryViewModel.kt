@@ -81,6 +81,7 @@ class EntryViewModel @Inject constructor(
                     categoryExplicitlyChosen = tx.category != TransactionCategory.UNCATEGORISED,
                     accountTag = tx.accountTag,
                     occurredAtMillis = tx.occurredAt.toEpochMilli(),
+                    receiptPath = tx.receiptPath,
                     errors = EntryUiState.Errors.none(),
                 )
             }

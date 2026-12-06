@@ -14,10 +14,12 @@ import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
@@ -37,12 +39,36 @@ import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionKind
 import java.time.Instant
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val formDateFormatter: DateTimeFormatter =
     DateTimeFormatter.ofPattern("dd MMM yyyy", Locale.getDefault())
+
+internal object DatePickerConversion {
+    fun toPickerUtcMillis(
+        localInstantMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val localDate = Instant.ofEpochMilli(localInstantMillis).atZone(zone).toLocalDate()
+        return localDate.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+    }
+
+    fun fromPickerUtcMillis(
+        selectedUtcMillis: Long,
+        preserveTimeOfMillis: Long? = null,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Long {
+        val pickedDate = Instant.ofEpochMilli(selectedUtcMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        val timeOfDay = preserveTimeOfMillis
+            ?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() }
+            ?: LocalTime.NOON
+        return pickedDate.atTime(timeOfDay).atZone(zone).toInstant().toEpochMilli()
+    }
+}
 
 @Composable
 fun KindSelectorRow(
@@ -51,18 +77,24 @@ fun KindSelectorRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         FilterChip(
             selected = selected == TransactionKind.EXPENSE,
             onClick = { onSelect(TransactionKind.EXPENSE) },
             label = { Text(stringResource(R.string.entry_kind_expense)) },
+            modifier = Modifier.weight(1f),
         )
         FilterChip(
             selected = selected == TransactionKind.INCOME,
             onClick = { onSelect(TransactionKind.INCOME) },
             label = { Text(stringResource(R.string.entry_kind_income)) },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+            modifier = Modifier.weight(1f),
         )
     }
 }
@@ -162,14 +194,23 @@ fun DatePickerRow(
 
     if (showPicker) {
         val state = rememberDatePickerState(
-            initialSelectedDateMillis = occurredAtMillis ?: System.currentTimeMillis(),
+            initialSelectedDateMillis = DatePickerConversion.toPickerUtcMillis(
+                occurredAtMillis ?: System.currentTimeMillis(),
+            ),
         )
         DatePickerDialog(
             onDismissRequest = { showPicker = false },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        state.selectedDateMillis?.let(onDateSelected)
+                        state.selectedDateMillis?.let { selectedUtcMillis ->
+                            onDateSelected(
+                                DatePickerConversion.fromPickerUtcMillis(
+                                    selectedUtcMillis = selectedUtcMillis,
+                                    preserveTimeOfMillis = occurredAtMillis,
+                                ),
+                            )
+                        }
                         showPicker = false
                     },
                 ) {
@@ -202,9 +243,14 @@ fun RememberCategoryRow(
     Row(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Checkbox(checked = checked, onCheckedChange = onCheckedChange)
-        Text(text = label, style = MaterialTheme.typography.bodyMedium)
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.weight(1f),
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

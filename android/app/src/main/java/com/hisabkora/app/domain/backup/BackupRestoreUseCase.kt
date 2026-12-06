@@ -98,7 +98,7 @@ class BackupRestoreUseCase @Inject constructor(
                 feeMinor = dto.feeMinor,
                 reportedBalanceMinor = dto.reportedBalanceMinor,
                 needsReview = dto.needsReview,
-                receiptPath = dto.receiptPath,
+                receiptPath = dto.receiptPath?.takeIf { path -> java.io.File(path).exists() },
                 updatedAtMillis = dto.updatedAtMillis,
             )
         }

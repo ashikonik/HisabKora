@@ -18,6 +18,19 @@ class OAuthPendingCodeStore @Inject constructor() {
     private val _pendingCode = MutableStateFlow<String?>(null)
     val pendingCode: StateFlow<String?> = _pendingCode.asStateFlow()
 
+    private val _pendingPkce = MutableStateFlow<GoogleDriveOAuthHelper.PkceRequest?>(null)
+    val pendingPkce: StateFlow<GoogleDriveOAuthHelper.PkceRequest?> = _pendingPkce.asStateFlow()
+
+    fun setPendingPkce(request: GoogleDriveOAuthHelper.PkceRequest?) {
+        _pendingPkce.value = request
+    }
+
+    fun getPendingPkce(): GoogleDriveOAuthHelper.PkceRequest? = _pendingPkce.value
+
+    fun clearPendingPkce() {
+        _pendingPkce.value = null
+    }
+
     fun submitRedirectUri(uri: Uri?) {
         val code = uri?.getQueryParameter("code")?.takeIf { it.isNotBlank() } ?: return
         _pendingCode.value = code

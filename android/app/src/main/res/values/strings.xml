@@ -11,7 +11,10 @@
     <string name="dashboard_title">HisabKora</string>
     <string name="dashboard_empty">No transactions yet. Tap + to add one.</string>
     <string name="dashboard_total_label">Total</string>
-    <string name="dashboard_balance_label">Balance</string>
+    <string name="dashboard_balance_label">Net balance</string>
+    <string name="dashboard_all_months">All time</string>
+    <string name="dashboard_date_today">Today</string>
+    <string name="dashboard_date_yesterday">Yesterday</string>
     <string name="dashboard_search_hint">Search merchant or note</string>
     <string name="filter_all">All</string>
 
@@ -79,7 +82,9 @@
     <string name="ocr_scan_status_recognising">Reading receipt…</string>
     <string name="ocr_scan_status_capture_failed">Could not capture the photo. Try again.</string>
     <string name="ocr_scan_error_no_text">No text found. Try again in better light, or enter the details yourself.</string>
-    <string name="ocr_scan_hint">Fill the frame with the receipt</string>
+    <string name="ocr_scan_hint">Align receipt inside the frame</string>
+    <string name="ocr_scan_privacy_badge">On-device OCR — nothing uploaded</string>
+    <string name="ocr_scan_gallery_failed">Could not open selected image. Try another photo.</string>
 
     <!-- Receipt OCR — review -->
     <string name="ocr_review_title">Review scanned receipt</string>
@@ -148,6 +153,10 @@
     <string name="review_section_duplicates">Possible SMS + Receipt Duplicates</string>
     <string name="review_section_unparsed_sms">Unparsed Financial SMS</string>
     <string name="review_section_uncategorised">Uncategorised Transactions</string>
+    <string name="review_tab_sms">SMS (%1$d)</string>
+    <string name="review_tab_uncategorised">Category (%1$d)</string>
+    <string name="review_tab_duplicates">Merge (%1$d)</string>
+    <string name="review_sms_permission_denied">SMS permission is off. Open Settings (if sideloaded, allow restricted settings) or use Receipt Scan / Manual Entry.</string>
     <string name="review_action_convert">Convert</string>
     <string name="review_action_dismiss">Dismiss</string>
     <string name="review_action_categorise">Categorise</string>

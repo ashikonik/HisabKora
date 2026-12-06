@@ -16,4 +16,5 @@ data class InboxImportSummary(
     val imported: Int,
     val duplicatesSkipped: Int,
     val queuedForReview: Int,
+    val errorMessage: String? = null,
 )

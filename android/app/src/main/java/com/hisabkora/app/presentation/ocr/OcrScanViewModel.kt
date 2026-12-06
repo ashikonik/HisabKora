@@ -6,11 +6,13 @@ import androidx.lifecycle.viewModelScope
 import com.hisabkora.app.domain.ocr.ParsedReceipt
 import com.hisabkora.app.domain.ocr.ReceiptParser
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.Clock
 import javax.inject.Inject
@@ -36,8 +38,23 @@ class OcrScanViewModel @Inject constructor(
     }
 
     fun onGalleryUriSelected(uri: Uri) {
-        val copied = captureFileStore.copyUriToTemp(uri) ?: return
-        onCapturedForPreview(copied)
+        if (_state.value.recognising) return
+        viewModelScope.launch {
+            val copied = withContext(Dispatchers.IO) {
+                captureFileStore.copyUriToTemp(uri)
+            }
+            if (copied == null) {
+                _state.update {
+                    it.copy(
+                        error = OcrScanError.CaptureFailed(
+                            IllegalStateException("Could not read selected image"),
+                        ),
+                    )
+                }
+            } else {
+                onCapturedForPreview(copied)
+            }
+        }
     }
 
     fun discardPreview() {
@@ -96,6 +113,12 @@ class OcrScanViewModel @Inject constructor(
         }
     }
 
+    fun reportCaptureFailure(cause: Throwable) {
+        _state.update {
+            it.copy(error = OcrScanError.CaptureFailed(cause))
+        }
+    }
+
     fun clearError() = _state.update { it.copy(error = null) }
 
     fun consumeParsed() = _state.update { it.copy(parsed = null, stagedReceiptPath = null) }
@@ -112,4 +135,5 @@ data class OcrScanUiState(
 sealed interface OcrScanError {
     data class RecognitionFailed(val cause: Throwable) : OcrScanError
     data class CameraBindFailed(val cause: Throwable) : OcrScanError
+    data class CaptureFailed(val cause: Throwable) : OcrScanError
 }

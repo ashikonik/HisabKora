@@ -99,11 +99,13 @@ class NeedsReviewViewModel @Inject constructor(
         localUi.update { it.copy(isScanningInbox = true, statusMessage = null) }
         viewModelScope.launch {
             val summary = smsCapture.scanInbox(sinceDays)
+            val status = summary.errorMessage
+                ?: "Scanned ${summary.scanned} SMS · Imported ${summary.imported}, queued ${summary.queuedForReview}, skipped ${summary.duplicatesSkipped} duplicates"
             localUi.update {
                 it.copy(
                     isScanningInbox = false,
                     lastImportSummary = summary,
-                    statusMessage = "Scanned ${summary.scanned} SMS · Imported ${summary.imported}, queued ${summary.queuedForReview}, skipped ${summary.duplicatesSkipped} duplicates",
+                    statusMessage = status,
                 )
             }
         }

@@ -12,6 +12,7 @@ import com.hisabkora.app.domain.ocr.ReceiptParser
 import com.hisabkora.app.domain.repo.TransactionRepository
 import com.hisabkora.app.sync.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,6 +43,8 @@ class OcrReviewViewModel @Inject constructor(
 
     private val _events = MutableStateFlow<OcrEvent?>(null)
     val events: StateFlow<OcrEvent?> = _events.asStateFlow()
+
+    private var duplicateLookupJob: Job? = null
 
     fun parseAndPrefill(rawText: String, stagedReceiptPath: String? = null) {
         if (rawText.isBlank()) return
@@ -79,8 +82,10 @@ class OcrReviewViewModel @Inject constructor(
         refreshDuplicateCandidate()
     }
 
-    fun onKindChange(kind: OcrUiState.Kind) =
+    fun onKindChange(kind: OcrUiState.Kind) {
         _state.update { it.copy(kind = kind, errors = OcrUiState.Errors.none()) }
+        refreshDuplicateCandidate()
+    }
 
     fun onAmountChange(text: String) {
         markEdited(OcrUiState.Field.AMOUNT) {
@@ -129,6 +134,10 @@ class OcrReviewViewModel @Inject constructor(
     fun onEnterManually() {
         captureFileStore?.discardStaged(_state.value.stagedReceiptPath)
         _events.value = OcrEvent.EnterManually(seed = _state.value)
+    }
+
+    fun onDiscard() {
+        captureFileStore?.discardStaged(_state.value.stagedReceiptPath)
     }
 
     fun mergeWithMatchedSms() {
@@ -239,16 +248,22 @@ class OcrReviewViewModel @Inject constructor(
     fun consumeEvent() { _events.value = null }
 
     private fun refreshDuplicateCandidate() {
+        duplicateLookupJob?.cancel()
         val s = _state.value
         val amountMinor = runCatching {
             BigDecimal(s.amountText.trim()).movePointRight(2).longValueExact()
-        }.getOrNull() ?: return
+        }.getOrNull()
+        if (amountMinor == null || amountMinor <= 0L) {
+            _state.update { it.copy(candidateSmsMatch = null) }
+            return
+        }
         val occurredAt = s.occurredAtMillis?.let(Instant::ofEpochMilli) ?: clock.instant()
 
-        viewModelScope.launch {
+        duplicateLookupJob = viewModelScope.launch {
             val all = repo.observeAll().first()
             val candidate = all.firstOrNull { tx ->
                 tx.source == TransactionSource.SMS &&
+                    tx.receiptPath.isNullOrBlank() &&
                     tx.kind == s.toTransactionKind() &&
                     abs(tx.amountMinor - amountMinor) <= (amountMinor * 0.05).toLong().coerceAtLeast(100L) &&
                     abs(Duration.between(tx.occurredAt, occurredAt).toHours()) <= 48L

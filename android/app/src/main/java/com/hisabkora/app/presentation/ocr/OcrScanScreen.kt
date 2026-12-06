@@ -1,8 +1,11 @@
 package com.hisabkora.app.presentation.ocr
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -12,7 +15,9 @@ import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,7 +25,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -29,16 +38,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -50,6 +63,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
+import com.hisabkora.app.presentation.util.BitmapLoader
 import java.io.File
 import java.util.concurrent.Executor
 
@@ -117,6 +131,7 @@ fun OcrScanScreen(
                     modifier = Modifier.weight(1f).fillMaxWidth(),
                     createTarget = viewModel.captureFiles::create,
                     onCaptured = viewModel::onCapturedForPreview,
+                    onCaptureFailure = viewModel::reportCaptureFailure,
                     onBindFailure = viewModel::reportCameraBindFailure,
                     enabled = !state.recognising,
                 )
@@ -124,6 +139,14 @@ fun OcrScanScreen(
                 else -> PermissionRationale(
                     modifier = Modifier.weight(1f).padding(24.dp),
                     onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                    onOpenSettings = {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", context.packageName, null),
+                            ),
+                        )
+                    },
                 )
             }
 
@@ -141,13 +164,21 @@ fun OcrScanScreen(
                 }
             }
 
-            if (state.error is OcrScanError.RecognitionFailed) {
-                Text(
+            when (state.error) {
+                is OcrScanError.RecognitionFailed,
+                is OcrScanError.CaptureFailed, -> Text(
                     text = stringResource(R.string.ocr_scan_status_capture_failed),
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(horizontal = 24.dp),
                 )
+                is OcrScanError.CameraBindFailed -> Text(
+                    text = stringResource(R.string.ocr_scan_permission_denied),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+                null -> Unit
             }
 
             Row(
@@ -189,8 +220,8 @@ private fun ImagePreviewPane(
     onScan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bitmap = remember(file.absolutePath) {
-        runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+    val bitmap by produceState<Bitmap?>(initialValue = null, file.absolutePath) {
+        value = BitmapLoader.loadSampled(file.absolutePath, maxDimensionPx = 1440)
     }
 
     Column(
@@ -201,15 +232,16 @@ private fun ImagePreviewPane(
             modifier = Modifier.weight(1f).fillMaxWidth(),
             contentAlignment = Alignment.Center,
         ) {
-            if (bitmap != null) {
+            val loaded = bitmap
+            if (loaded != null) {
                 Image(
-                    bitmap = bitmap.asImageBitmap(),
+                    bitmap = loaded.asImageBitmap(),
                     contentDescription = stringResource(R.string.ocr_scan_preview_desc),
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
-                Text(stringResource(R.string.ocr_scan_status_capture_failed))
+                CircularProgressIndicator()
             }
         }
         Row(
@@ -230,6 +262,7 @@ private fun ImagePreviewPane(
 private fun CameraPreview(
     createTarget: () -> File,
     onCaptured: (File) -> Unit,
+    onCaptureFailure: (Throwable) -> Unit,
     onBindFailure: (Throwable) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean,
@@ -275,6 +308,49 @@ private fun CameraPreview(
             },
         )
 
+        // Emerald viewfinder corner reticle overlay matching Figma M3
+        Canvas(modifier = Modifier.fillMaxSize().padding(36.dp)) {
+            val corner = 28.dp.toPx()
+            val stroke = 3.dp.toPx()
+            val frameColor = Color(0xFFA6F2C2)
+            // Top-left
+            drawLine(frameColor, Offset(0f, 0f), Offset(corner, 0f), stroke)
+            drawLine(frameColor, Offset(0f, 0f), Offset(0f, corner), stroke)
+            // Top-right
+            drawLine(frameColor, Offset(size.width - corner, 0f), Offset(size.width, 0f), stroke)
+            drawLine(frameColor, Offset(size.width, 0f), Offset(size.width, corner), stroke)
+            // Bottom-left
+            drawLine(frameColor, Offset(0f, size.height), Offset(corner, size.height), stroke)
+            drawLine(frameColor, Offset(0f, size.height - corner), Offset(0f, size.height), stroke)
+            // Bottom-right
+            drawLine(frameColor, Offset(size.width - corner, size.height), Offset(size.width, size.height), stroke)
+            drawLine(frameColor, Offset(size.width, size.height - corner), Offset(size.width, size.height), stroke)
+        }
+
+        Surface(
+            color = Color.Black.copy(alpha = 0.62f),
+            shape = RoundedCornerShape(999.dp),
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Lock,
+                    contentDescription = null,
+                    tint = Color(0xFFA6F2C2),
+                    modifier = Modifier.size(14.dp),
+                )
+                Text(
+                    text = stringResource(R.string.ocr_scan_privacy_badge),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White,
+                )
+            }
+        }
+
         if (enabled) {
             Button(
                 onClick = {
@@ -291,13 +367,15 @@ private fun CameraPreview(
 
                             override fun onError(exception: ImageCaptureException) {
                                 runCatching { target.delete() }
+                                onCaptureFailure(exception)
                             }
                         },
                     )
                 },
                 modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp),
             ) {
-                Text(stringResource(R.string.ocr_scan_action_capture))
+                Icon(Icons.Filled.PhotoCamera, contentDescription = null)
+                Text("  ${stringResource(R.string.ocr_scan_action_capture)}")
             }
         }
     }
@@ -307,6 +385,7 @@ private fun CameraPreview(
 private fun PermissionRationale(
     modifier: Modifier = Modifier,
     onRequest: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Column(
         modifier = modifier,
@@ -316,12 +395,18 @@ private fun PermissionRationale(
             text = stringResource(R.string.ocr_scan_permission_rationale),
             style = MaterialTheme.typography.bodyMedium,
         )
-        Button(onClick = onRequest) {
-            Text(stringResource(R.string.ocr_scan_action_capture))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Button(onClick = onRequest) {
+                Text(stringResource(R.string.ocr_scan_action_capture))
+            }
+            OutlinedButton(onClick = onOpenSettings) {
+                Text(stringResource(R.string.ocr_scan_action_settings))
+            }
         }
         Text(
             text = stringResource(R.string.ocr_scan_permission_denied),
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

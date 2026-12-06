@@ -1,21 +1,22 @@
 package com.hisabkora.app.presentation.ocr
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,8 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
@@ -49,6 +48,9 @@ import com.hisabkora.app.presentation.components.CategorySelectorSection
 import com.hisabkora.app.presentation.components.DatePickerRow
 import com.hisabkora.app.presentation.components.KindSelectorRow
 import com.hisabkora.app.presentation.components.RememberCategoryRow
+import com.hisabkora.app.presentation.components.ZoomableReceiptCard
+import com.hisabkora.app.presentation.theme.warningContainerColor
+import com.hisabkora.app.presentation.theme.warningContentColor
 import com.hisabkora.app.presentation.util.Money
 
 @Composable
@@ -131,7 +133,19 @@ fun OcrReviewContent(
 ) {
     Scaffold(
         modifier = modifier,
-        topBar = { TopAppBar(title = { Text(stringResource(R.string.ocr_review_title)) }) },
+        topBar = {
+            TopAppBar(
+                title = { Text(stringResource(R.string.ocr_review_title)) },
+                navigationIcon = {
+                    IconButton(onClick = onRetake) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.action_back),
+                        )
+                    }
+                },
+            )
+        },
     ) { padding ->
         Column(
             modifier = Modifier
@@ -152,15 +166,7 @@ fun OcrReviewContent(
             }
 
             state.stagedReceiptPath?.let { path ->
-                val thumb = remember(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
-                if (thumb != null) {
-                    Image(
-                        bitmap = thumb.asImageBitmap(),
-                        contentDescription = stringResource(R.string.ocr_scan_preview_desc),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxWidth().height(140.dp),
-                    )
-                }
+                ZoomableReceiptCard(path = path, maxPreviewHeight = 160.dp)
             }
 
             KindSelectorRow(
@@ -349,7 +355,10 @@ private fun ScanSummaryBanner(
         }
 
         isPartial -> Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
+            colors = CardDefaults.cardColors(
+                containerColor = warningContainerColor(),
+                contentColor = warningContentColor(),
+            ),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
@@ -379,11 +388,12 @@ private fun ConfidenceBadge(confidence: Confidence) {
         Confidence.MEDIUM, Confidence.LOW -> Text(
             text = stringResource(R.string.ocr_review_badge_check),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.tertiary,
+            color = warningContentColor(),
         )
         Confidence.NONE -> Text(
             text = stringResource(R.string.ocr_review_badge_none),
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error,
         )
     }
 }

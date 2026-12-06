@@ -14,6 +14,7 @@ data class EntryUiState(
     val categoryExplicitlyChosen: Boolean = false,
     val accountTag: AccountTag = AccountTag.CASH,
     val occurredAtMillis: Long? = null,
+    val receiptPath: String? = null,
     val rememberCategory: Boolean = false,
     val isSaving: Boolean = false,
     val errors: Int = Errors.NONE.bit,

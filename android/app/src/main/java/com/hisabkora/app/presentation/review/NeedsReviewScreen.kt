@@ -1,9 +1,13 @@
 package com.hisabkora.app.presentation.review
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -13,11 +17,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -47,6 +54,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
 import com.hisabkora.app.data.db.PendingSmsReviewEntity
+import com.hisabkora.app.domain.category.CategoryResolver
 import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionCategory
@@ -55,6 +63,8 @@ import com.hisabkora.app.domain.sms.DuplicatePair
 import com.hisabkora.app.presentation.util.Money
 import com.hisabkora.app.presentation.util.TimestampFormat
 import java.time.Instant
+
+private enum class ReviewTab { ALL, SMS, UNCATEGORISED, DUPLICATES }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -67,12 +77,17 @@ fun NeedsReviewScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
     var convertingSms by remember { mutableStateOf<PendingSmsReviewEntity?>(null) }
     var categorisingTx by remember { mutableStateOf<Transaction?>(null) }
+    var activeTab by remember { mutableStateOf(ReviewTab.ALL) }
+    var smsPermissionDenied by remember { mutableStateOf(false) }
 
     val smsPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         if (grants[Manifest.permission.READ_SMS] == true) {
+            smsPermissionDenied = false
             viewModel.scanInbox()
+        } else {
+            smsPermissionDenied = true
         }
     }
 
@@ -125,12 +140,14 @@ fun NeedsReviewScreen(
                 item {
                     SmsInboxImportCard(
                         isScanning = state.isScanningInbox,
+                        permissionDenied = smsPermissionDenied,
                         onImportClick = {
                             val hasRead = ContextCompat.checkSelfPermission(
                                 context,
                                 Manifest.permission.READ_SMS,
                             ) == PackageManager.PERMISSION_GRANTED
                             if (hasRead) {
+                                smsPermissionDenied = false
                                 viewModel.scanInbox()
                             } else {
                                 smsPermissionLauncher.launch(
@@ -140,6 +157,14 @@ fun NeedsReviewScreen(
                                     ),
                                 )
                             }
+                        },
+                        onOpenSettings = {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                    Uri.fromParts("package", context.packageName, null),
+                                ),
+                            )
                         },
                         onSkipClick = viewModel::dismissImportCard,
                     )
@@ -157,7 +182,46 @@ fun NeedsReviewScreen(
                 }
             }
 
-            if (state.totalActionableCount == 0) {
+            if (state.totalActionableCount > 0) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        FilterChip(
+                            selected = activeTab == ReviewTab.ALL,
+                            onClick = { activeTab = ReviewTab.ALL },
+                            label = { Text("${stringResource(R.string.filter_all)} (${state.totalActionableCount})") },
+                        )
+                        FilterChip(
+                            selected = activeTab == ReviewTab.SMS,
+                            onClick = { activeTab = ReviewTab.SMS },
+                            label = { Text(stringResource(R.string.review_tab_sms, state.pendingSms.size)) },
+                        )
+                        FilterChip(
+                            selected = activeTab == ReviewTab.UNCATEGORISED,
+                            onClick = { activeTab = ReviewTab.UNCATEGORISED },
+                            label = { Text(stringResource(R.string.review_tab_uncategorised, state.transactionsNeedingReview.size)) },
+                        )
+                        FilterChip(
+                            selected = activeTab == ReviewTab.DUPLICATES,
+                            onClick = { activeTab = ReviewTab.DUPLICATES },
+                            label = { Text(stringResource(R.string.review_tab_duplicates, state.duplicatePairs.size)) },
+                        )
+                    }
+                }
+            }
+
+            val visibleEmpty = when (activeTab) {
+                ReviewTab.ALL -> state.totalActionableCount == 0
+                ReviewTab.SMS -> state.pendingSms.isEmpty()
+                ReviewTab.UNCATEGORISED -> state.transactionsNeedingReview.isEmpty()
+                ReviewTab.DUPLICATES -> state.duplicatePairs.isEmpty()
+            }
+
+            if (visibleEmpty) {
                 item {
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Text(
@@ -169,7 +233,9 @@ fun NeedsReviewScreen(
                 }
             }
 
-            if (state.duplicatePairs.isNotEmpty()) {
+            if ((activeTab == ReviewTab.ALL || activeTab == ReviewTab.DUPLICATES) &&
+                state.duplicatePairs.isNotEmpty()
+            ) {
                 item {
                     Text(
                         text = stringResource(R.string.review_section_duplicates),
@@ -188,7 +254,9 @@ fun NeedsReviewScreen(
                 }
             }
 
-            if (state.pendingSms.isNotEmpty()) {
+            if ((activeTab == ReviewTab.ALL || activeTab == ReviewTab.SMS) &&
+                state.pendingSms.isNotEmpty()
+            ) {
                 item {
                     Text(
                         text = stringResource(R.string.review_section_unparsed_sms),
@@ -204,7 +272,9 @@ fun NeedsReviewScreen(
                 }
             }
 
-            if (state.transactionsNeedingReview.isNotEmpty()) {
+            if ((activeTab == ReviewTab.ALL || activeTab == ReviewTab.UNCATEGORISED) &&
+                state.transactionsNeedingReview.isNotEmpty()
+            ) {
                 item {
                     Text(
                         text = stringResource(R.string.review_section_uncategorised),
@@ -259,10 +329,13 @@ fun NeedsReviewScreen(
 @Composable
 private fun SmsInboxImportCard(
     isScanning: Boolean,
+    permissionDenied: Boolean,
     onImportClick: () -> Unit,
+    onOpenSettings: () -> Unit,
     onSkipClick: () -> Unit,
 ) {
     Card(
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.primaryContainer,
         ),
@@ -277,7 +350,11 @@ private fun SmsInboxImportCard(
                 style = MaterialTheme.typography.titleSmall,
             )
             Text(
-                text = stringResource(R.string.review_sms_import_desc),
+                text = if (permissionDenied) {
+                    stringResource(R.string.review_sms_permission_denied)
+                } else {
+                    stringResource(R.string.review_sms_import_desc)
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -290,8 +367,14 @@ private fun SmsInboxImportCard(
                         },
                     )
                 }
-                TextButton(onClick = onSkipClick, enabled = !isScanning) {
-                    Text(stringResource(R.string.action_skip))
+                if (permissionDenied) {
+                    OutlinedButton(onClick = onOpenSettings) {
+                        Text(stringResource(R.string.ocr_scan_action_settings))
+                    }
+                } else {
+                    TextButton(onClick = onSkipClick, enabled = !isScanning) {
+                        Text(stringResource(R.string.action_skip))
+                    }
                 }
             }
         }
@@ -411,21 +494,31 @@ private fun ConvertPendingSmsDialog(
     onDismiss: () -> Unit,
     onSave: (TransactionKind, String, String, TransactionCategory, AccountTag, String?) -> Unit,
 ) {
-    val guessedAmount = remember(sms.rawBody) {
+    val guessedAmount = remember(sms.id) {
         Regex("(?:Tk\\.?|BDT)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)", RegexOption.IGNORE_CASE)
             .find(sms.rawBody)?.groupValues?.get(1)?.replace(",", "").orEmpty()
     }
-    var kind by remember { mutableStateOf(TransactionKind.EXPENSE) }
-    var amountText by remember { mutableStateOf(guessedAmount) }
-    var merchant by remember { mutableStateOf(sms.sender) }
-    var category by remember { mutableStateOf(TransactionCategory.OTHER) }
-    var account by remember { mutableStateOf(AccountTag.BANK) }
+    val initialCategory = remember(sms.id) {
+        CategoryResolver.infer(sms.sender, TransactionKind.EXPENSE, sms.rawBody)
+            .takeIf { it != TransactionCategory.UNCATEGORISED }
+            ?: TransactionCategory.OTHER
+    }
+    var kind by remember(sms.id) { mutableStateOf(TransactionKind.EXPENSE) }
+    var amountText by remember(sms.id) { mutableStateOf(guessedAmount) }
+    var merchant by remember(sms.id) { mutableStateOf(sms.sender) }
+    var category by remember(sms.id) { mutableStateOf(initialCategory) }
+    var account by remember(sms.id) { mutableStateOf(AccountTag.BANK) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.review_action_convert)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransactionKind.entries.forEach { k ->
                         FilterChip(
@@ -449,8 +542,12 @@ private fun ConvertPendingSmsDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                Text(
+                    text = stringResource(R.string.label_account),
+                    style = MaterialTheme.typography.labelMedium,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    AccountTag.entries.take(5).forEach { tag ->
+                    AccountTag.entries.forEach { tag ->
                         FilterChip(
                             selected = account == tag,
                             onClick = { account = tag },
@@ -458,14 +555,20 @@ private fun ConvertPendingSmsDialog(
                         )
                     }
                 }
+                Text(
+                    text = stringResource(R.string.label_category),
+                    style = MaterialTheme.typography.labelMedium,
+                )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TransactionCategory.entries.filter { it != TransactionCategory.UNCATEGORISED }.take(6).forEach { cat ->
-                        FilterChip(
-                            selected = category == cat,
-                            onClick = { category = cat },
-                            label = { Text(cat.label) },
-                        )
-                    }
+                    TransactionCategory.entries
+                        .filter { it != TransactionCategory.UNCATEGORISED }
+                        .forEach { cat ->
+                            FilterChip(
+                                selected = category == cat,
+                                onClick = { category = cat },
+                                label = { Text(cat.label) },
+                            )
+                        }
                 }
             }
         },
@@ -493,8 +596,13 @@ private fun QuickCategoriseDialog(
     onDismiss: () -> Unit,
     onConfirm: (TransactionCategory, Boolean) -> Unit,
 ) {
-    var selected by remember { mutableStateOf(TransactionCategory.FOOD) }
-    var rememberRule by remember { mutableStateOf(true) }
+    val defaultCategory = remember(tx.id) {
+        CategoryResolver.infer(tx.merchant, tx.kind, tx.note)
+            .takeIf { it != TransactionCategory.UNCATEGORISED }
+            ?: TransactionCategory.FOOD
+    }
+    var selected by remember(tx.id) { mutableStateOf(defaultCategory) }
+    var rememberRule by remember(tx.id) { mutableStateOf(true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,

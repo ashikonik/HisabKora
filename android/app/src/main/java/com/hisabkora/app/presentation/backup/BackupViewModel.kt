@@ -35,7 +35,6 @@ data class BackupUiState(
 
 private data class BackupLocalState(
     val isBusy: Boolean = false,
-    val pendingPkce: GoogleDriveOAuthHelper.PkceRequest? = null,
     val statusMessage: String? = null,
     val errorMessage: String? = null,
 )
@@ -53,12 +52,13 @@ class BackupViewModel @Inject constructor(
     val state: StateFlow<BackupUiState> = combine(
         prefs.observeSettings(),
         localState,
-    ) { settings, local ->
+        oauthPendingCodeStore.pendingPkce,
+    ) { settings, local, pkce ->
         BackupUiState(
             settings = settings,
             isDriveClientConfigured = BuildConfig.GOOGLE_DRIVE_CLIENT_ID.isNotBlank(),
             isBusy = local.isBusy,
-            awaitOAuthCode = local.pendingPkce != null,
+            awaitOAuthCode = pkce != null,
             statusMessage = local.statusMessage,
             errorMessage = local.errorMessage,
         )
@@ -71,7 +71,7 @@ class BackupViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             oauthPendingCodeStore.pendingCode.collect { incoming ->
-                if (!incoming.isNullOrBlank() && localState.value.pendingPkce != null) {
+                if (!incoming.isNullOrBlank() && oauthPendingCodeStore.getPendingPkce() != null) {
                     oauthPendingCodeStore.consumeCode()
                     completeOAuthCode(incoming)
                 }
@@ -111,14 +111,15 @@ class BackupViewModel @Inject constructor(
             return null
         }
         val pkce = GoogleDriveOAuthHelper.buildAuthorizationRequest()
+        oauthPendingCodeStore.setPendingPkce(pkce)
         localState.update {
-            it.copy(pendingPkce = pkce, errorMessage = null, statusMessage = null)
+            it.copy(errorMessage = null, statusMessage = null)
         }
         return pkce.authUrl
     }
 
     fun completeOAuthCode(rawCode: String) {
-        val pkce = localState.value.pendingPkce ?: return
+        val pkce = oauthPendingCodeStore.getPendingPkce() ?: return
         val cleanCode = rawCode.trim()
         if (cleanCode.isEmpty()) return
 
@@ -131,10 +132,10 @@ class BackupViewModel @Inject constructor(
             )
             res.fold(
                 onSuccess = {
+                    oauthPendingCodeStore.clearPendingPkce()
                     localState.update {
                         it.copy(
                             isBusy = false,
-                            pendingPkce = null,
                             statusMessage = "Google Drive connected (appDataFolder)",
                             errorMessage = null,
                         )
@@ -156,8 +157,9 @@ class BackupViewModel @Inject constructor(
         prefs.clearDriveTokens()
         prefs.setSchedule(BackupSchedule.OFF)
         scheduler.applySchedule(BackupSchedule.OFF, prefs.currentSnapshot().wifiOnly)
+        oauthPendingCodeStore.clearPendingPkce()
         localState.update {
-            it.copy(pendingPkce = null, statusMessage = "Disconnected Google Drive", errorMessage = null)
+            it.copy(statusMessage = "Disconnected Google Drive", errorMessage = null)
         }
     }
 

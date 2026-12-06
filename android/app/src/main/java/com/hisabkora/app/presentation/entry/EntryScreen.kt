@@ -39,6 +39,7 @@ import com.hisabkora.app.presentation.components.CategorySelectorSection
 import com.hisabkora.app.presentation.components.DatePickerRow
 import com.hisabkora.app.presentation.components.KindSelectorRow
 import com.hisabkora.app.presentation.components.RememberCategoryRow
+import com.hisabkora.app.presentation.components.ZoomableReceiptCard
 
 @Composable
 fun EntryScreen(
@@ -209,6 +210,10 @@ fun EntryContent(
                 minLines = 2,
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            state.receiptPath?.let { path ->
+                ZoomableReceiptCard(path = path, maxPreviewHeight = 160.dp)
+            }
 
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

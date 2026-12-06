@@ -45,8 +45,9 @@ class DeviceSmsCaptureCapability @Inject constructor(
         var imported = 0
         var duplicates = 0
         var queued = 0
+        var failureMessage: String? = null
 
-        runCatching {
+        val queryOutcome = runCatching {
             val cursor = context.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
                 arrayOf(
@@ -76,6 +77,9 @@ class DeviceSmsCaptureCapability @Inject constructor(
                 }
             }
         }
+        queryOutcome.onFailure { err ->
+            failureMessage = err.message ?: "Unable to read SMS inbox"
+        }
 
         if (imported > 0) {
             syncScheduler.enqueueNow()
@@ -86,6 +90,7 @@ class DeviceSmsCaptureCapability @Inject constructor(
             imported = imported,
             duplicatesSkipped = duplicates,
             queuedForReview = queued,
+            errorMessage = failureMessage,
         )
     }
 }

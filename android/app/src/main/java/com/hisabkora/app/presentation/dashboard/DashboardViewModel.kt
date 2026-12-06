@@ -5,6 +5,7 @@ import androidx.lifecycle.viewModelScope
 import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionCategory
+import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.repo.AuthState
 import com.hisabkora.app.domain.repo.SyncRepository
 import com.hisabkora.app.domain.repo.TransactionRepository
@@ -16,6 +17,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
+import java.time.YearMonth
+import java.time.ZoneId
 import javax.inject.Inject
 
 private data class RawDashboardSnapshot(
@@ -31,6 +34,7 @@ private data class LedgerFilter(
     val selectedCategory: TransactionCategory? = null,
     val selectedAccount: AccountTag? = null,
     val onlyUncategorised: Boolean = false,
+    val selectedMonth: YearMonth? = null,
 )
 
 @HiltViewModel
@@ -55,10 +59,33 @@ class DashboardViewModel @Inject constructor(
             filter,
         ) { snap, activeFilter ->
             val filteredRows = applyFilter(snap.rows, activeFilter)
+            var income = 0L
+            var expense = 0L
+            for (tx in filteredRows) {
+                if (tx.kind == TransactionKind.INCOME) {
+                    income += kotlin.math.abs(tx.amountMinor)
+                } else {
+                    expense += kotlin.math.abs(tx.amountMinor)
+                }
+            }
+            val heroBalance = if (
+                activeFilter.selectedMonth != null ||
+                activeFilter.selectedAccount != null ||
+                activeFilter.selectedCategory != null ||
+                activeFilter.onlyUncategorised ||
+                activeFilter.searchQuery.isNotBlank()
+            ) {
+                income - expense
+            } else {
+                snap.balance
+            }
             DashboardUiState(
                 isLoading = false,
                 transactions = filteredRows,
-                balanceMinor = snap.balance,
+                balanceMinor = heroBalance,
+                visibleIncomeMinor = income,
+                visibleExpenseMinor = expense,
+                selectedMonth = activeFilter.selectedMonth,
                 searchQuery = activeFilter.searchQuery,
                 selectedCategory = activeFilter.selectedCategory,
                 selectedAccount = activeFilter.selectedAccount,
@@ -88,6 +115,21 @@ class DashboardViewModel @Inject constructor(
             it.copy(onlyUncategorised = next, selectedCategory = null)
         }
 
+    fun previousMonth() =
+        filter.update {
+            val base = it.selectedMonth ?: YearMonth.now()
+            it.copy(selectedMonth = base.minusMonths(1))
+        }
+
+    fun nextMonth() =
+        filter.update {
+            val base = it.selectedMonth ?: YearMonth.now()
+            it.copy(selectedMonth = base.plusMonths(1))
+        }
+
+    fun clearMonthFilter() =
+        filter.update { it.copy(selectedMonth = null) }
+
     fun clearFilters() {
         filter.value = LedgerFilter()
     }
@@ -96,7 +138,10 @@ class DashboardViewModel @Inject constructor(
 
     private fun applyFilter(rows: List<Transaction>, f: LedgerFilter): List<Transaction> {
         val q = f.searchQuery.trim().lowercase()
+        val zone = ZoneId.systemDefault()
         return rows.filter { tx ->
+            val matchesMonth = f.selectedMonth == null ||
+                YearMonth.from(tx.occurredAt.atZone(zone)) == f.selectedMonth
             val matchesQuery = q.isEmpty() ||
                 tx.merchant.lowercase().contains(q) ||
                 (tx.note?.lowercase()?.contains(q) == true)
@@ -106,7 +151,7 @@ class DashboardViewModel @Inject constructor(
                 else -> true
             }
             val matchesAccount = f.selectedAccount == null || tx.accountTag == f.selectedAccount
-            matchesQuery && matchesCategory && matchesAccount
+            matchesMonth && matchesQuery && matchesCategory && matchesAccount
         }
     }
 

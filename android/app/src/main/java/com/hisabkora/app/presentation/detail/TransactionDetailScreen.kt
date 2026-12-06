@@ -1,16 +1,14 @@
 package com.hisabkora.app.presentation.detail
 
-import android.graphics.BitmapFactory
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -39,8 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -48,6 +44,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.presentation.components.CategoryAvatar
+import com.hisabkora.app.presentation.components.ZoomableReceiptCard
 import com.hisabkora.app.presentation.theme.ExpenseRed
 import com.hisabkora.app.presentation.theme.IncomeGreen
 import com.hisabkora.app.presentation.util.Money
@@ -167,27 +165,32 @@ private fun TransactionDetailBody(
     ) {
         Card(
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            shape = RoundedCornerShape(20.dp),
             modifier = Modifier.fillMaxWidth(),
         ) {
-            Column(
+            Row(
                 modifier = Modifier.padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = tx.merchant,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                Text(
-                    text = Money.formatSignedByKind(tx.amountMinor, tx.kind),
-                    style = MaterialTheme.typography.displaySmall,
-                    color = amountColor,
-                )
-                Text(
-                    text = "${tx.category.label} · ${tx.accountTag.label} · ${tx.source.name}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
+                CategoryAvatar(category = tx.category, size = 48.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = tx.merchant,
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = Money.formatSignedByKind(tx.amountMinor, tx.kind),
+                        style = MaterialTheme.typography.displaySmall,
+                        color = amountColor,
+                    )
+                    Text(
+                        text = "${tx.category.label} · ${tx.accountTag.label} · ${tx.source.name}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
             }
         }
 
@@ -219,26 +222,7 @@ private fun TransactionDetailBody(
         }
 
         tx.receiptPath?.let { path ->
-            val bitmap = remember(path) { runCatching { BitmapFactory.decodeFile(path) }.getOrNull() }
-            if (bitmap != null) {
-                Card(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier.padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.label_saved_receipt),
-                            style = MaterialTheme.typography.labelLarge,
-                        )
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = stringResource(R.string.label_saved_receipt),
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 280.dp),
-                        )
-                    }
-                }
-            }
+            ZoomableReceiptCard(path = path, maxPreviewHeight = 280.dp)
         }
 
         Row(

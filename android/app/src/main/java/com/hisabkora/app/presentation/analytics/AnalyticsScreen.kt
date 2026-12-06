@@ -138,6 +138,16 @@ fun AnalyticsScreen(
                     expenseMinor = state.summary.totalExpenseMinor,
                     netMinor = state.summary.netMinor,
                 )
+                if (state.summary.totalIncomeMinor > 0L) {
+                    val savingsPct = ((state.summary.netMinor.toDouble() /
+                        state.summary.totalIncomeMinor.toDouble()) * 100.0).toInt()
+                    Text(
+                        text = "Monthly savings rate: $savingsPct%",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
 
             item {

@@ -3,6 +3,7 @@ package com.hisabkora.app.presentation.theme
 import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
@@ -11,6 +12,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 
 /**
@@ -25,6 +29,57 @@ private val SeedDark = Color(0xFF0F4A24)
 
 val IncomeGreen = Color(0xFF1B873F)
 val ExpenseRed = Color(0xFFB3261E)
+val WarningAmber = Color(0xFFB45309)
+val WarningAmberContainer = Color(0xFFFEF3C7)
+val WarningAmberDark = Color(0xFFFBBF24)
+val WarningAmberContainerDark = Color(0xFF422006)
+
+@Composable
+fun warningContainerColor(): Color =
+    if (isSystemInDarkTheme()) WarningAmberContainerDark else WarningAmberContainer
+
+@Composable
+fun warningContentColor(): Color =
+    if (isSystemInDarkTheme()) WarningAmberDark else WarningAmber
+
+private val HisabKoraTypography = Typography(
+    displaySmall = TextStyle(
+        fontSize = 32.sp,
+        lineHeight = 40.sp,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+    ),
+    headlineSmall = TextStyle(
+        fontSize = 24.sp,
+        lineHeight = 32.sp,
+        fontWeight = FontWeight.Bold,
+        fontFeatureSettings = "tnum",
+    ),
+    titleLarge = TextStyle(
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    ),
+    titleMedium = TextStyle(
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    ),
+    titleSmall = TextStyle(
+        fontSize = 14.sp,
+        lineHeight = 20.sp,
+        fontWeight = FontWeight.SemiBold,
+        fontFeatureSettings = "tnum",
+    ),
+    labelMedium = TextStyle(
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        fontWeight = FontWeight.Medium,
+        fontFeatureSettings = "tnum",
+    ),
+)
 
 private val LightColors = lightColorScheme(
     primary = Seed,
@@ -75,6 +130,7 @@ fun HisabKoraTheme(
 
     MaterialTheme(
         colorScheme = colors,
+        typography = HisabKoraTypography,
         content = content,
     )
 }
