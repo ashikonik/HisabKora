@@ -11,7 +11,7 @@
     <string name="dashboard_title">HisabKora</string>
     <string name="dashboard_empty">No transactions yet. Tap + to add one.</string>
     <string name="dashboard_total_label">Total</string>
-    <string name="dashboard_balance_label">Net balance</string>
+    <string name="dashboard_balance_label">Combined Balance</string>
     <string name="dashboard_all_months">All time</string>
     <string name="dashboard_date_today">Today</string>
     <string name="dashboard_date_yesterday">Yesterday</string>

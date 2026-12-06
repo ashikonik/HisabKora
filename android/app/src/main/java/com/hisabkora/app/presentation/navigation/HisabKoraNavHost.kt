@@ -1,5 +1,6 @@
 package com.hisabkora.app.presentation.navigation
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -8,9 +9,12 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -20,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
@@ -42,6 +47,7 @@ import com.hisabkora.app.presentation.entry.EntryScreen
 import com.hisabkora.app.presentation.ocr.OcrReviewScreen
 import com.hisabkora.app.presentation.ocr.OcrScanScreen
 import com.hisabkora.app.presentation.review.NeedsReviewScreen
+import com.hisabkora.app.presentation.theme.cardSurfaceColor
 import java.net.URLDecoder
 import java.net.URLEncoder
 
@@ -97,65 +103,89 @@ fun HisabKoraNavHost(
 
     Scaffold(
         modifier = modifier,
+        containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
             if (showBottomBar) {
-                NavigationBar {
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.DASHBOARD,
-                        onClick = {
-                            navController.navigate(Routes.DASHBOARD) {
-                                popUpTo(Routes.DASHBOARD) { inclusive = true }
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.Home, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_home)) },
+                val navItemColors = NavigationBarItemDefaults.colors(
+                    indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                    selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Column {
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f),
                     )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.ACCOUNTS,
-                        onClick = {
-                            navController.navigate(Routes.ACCOUNTS) {
-                                popUpTo(Routes.DASHBOARD)
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_accounts)) },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.ANALYTICS,
-                        onClick = {
-                            navController.navigate(Routes.ANALYTICS) {
-                                popUpTo(Routes.DASHBOARD)
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = { Icon(Icons.Filled.BarChart, contentDescription = null) },
-                        label = { Text(stringResource(R.string.nav_analytics)) },
-                    )
-                    NavigationBarItem(
-                        selected = currentRoute == Routes.NEEDS_REVIEW,
-                        onClick = {
-                            navController.navigate(Routes.NEEDS_REVIEW) {
-                                popUpTo(Routes.DASHBOARD)
-                                launchSingleTop = true
-                            }
-                        },
-                        icon = {
-                            BadgedBox(
-                                badge = {
-                                    if (reviewCount > 0) {
-                                        Badge {
-                                            Text(if (reviewCount > 99) "99+" else reviewCount.toString())
+                    NavigationBar(
+                        containerColor = cardSurfaceColor(),
+                        tonalElevation = 0.dp,
+                    ) {
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.DASHBOARD,
+                            colors = navItemColors,
+                            onClick = {
+                                navController.navigate(Routes.DASHBOARD) {
+                                    popUpTo(Routes.DASHBOARD) { inclusive = true }
+                                    launchSingleTop = true
+                                }
+                            },
+                            icon = { Icon(Icons.Filled.Home, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_home)) },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.ACCOUNTS,
+                            colors = navItemColors,
+                            onClick = {
+                                navController.navigate(Routes.ACCOUNTS) {
+                                    popUpTo(Routes.DASHBOARD)
+                                    launchSingleTop = true
+                                }
+                            },
+                            icon = { Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_accounts)) },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.ANALYTICS,
+                            colors = navItemColors,
+                            onClick = {
+                                navController.navigate(Routes.ANALYTICS) {
+                                    popUpTo(Routes.DASHBOARD)
+                                    launchSingleTop = true
+                                }
+                            },
+                            icon = { Icon(Icons.Filled.BarChart, contentDescription = null) },
+                            label = { Text(stringResource(R.string.nav_analytics)) },
+                        )
+                        NavigationBarItem(
+                            selected = currentRoute == Routes.NEEDS_REVIEW,
+                            colors = navItemColors,
+                            onClick = {
+                                navController.navigate(Routes.NEEDS_REVIEW) {
+                                    popUpTo(Routes.DASHBOARD)
+                                    launchSingleTop = true
+                                }
+                            },
+                            icon = {
+                                BadgedBox(
+                                    badge = {
+                                        if (reviewCount > 0) {
+                                            Badge(
+                                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                                contentColor = MaterialTheme.colorScheme.onSurface,
+                                            ) {
+                                                Text(if (reviewCount > 99) "99+" else reviewCount.toString())
+                                            }
                                         }
-                                    }
-                                },
-                            ) {
-                                Icon(Icons.Filled.Notifications, contentDescription = null)
-                            }
-                        },
-                        label = { Text(stringResource(R.string.nav_review)) },
-                    )
+                                    },
+                                ) {
+                                    Icon(Icons.Filled.Notifications, contentDescription = null)
+                                }
+                            },
+                            label = { Text(stringResource(R.string.nav_review)) },
+                        )
+                    }
                 }
             }
         },

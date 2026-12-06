@@ -7,37 +7,38 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,10 +46,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,13 +64,20 @@ import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.sms.DuplicatePair
+import com.hisabkora.app.presentation.components.PrototypeCard
+import com.hisabkora.app.presentation.components.PrototypePillChip
+import com.hisabkora.app.presentation.components.PrototypePrimaryButton
+import com.hisabkora.app.presentation.components.PrototypeSecondaryButton
+import com.hisabkora.app.presentation.components.PrototypeTabHeader
+import com.hisabkora.app.presentation.theme.warningContainerColor
+import com.hisabkora.app.presentation.theme.warningContentColor
 import com.hisabkora.app.presentation.util.Money
 import com.hisabkora.app.presentation.util.TimestampFormat
 import java.time.Instant
 
 private enum class ReviewTab { ALL, SMS, UNCATEGORISED, DUPLICATES }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun NeedsReviewScreen(
     onOpenTransaction: (String) -> Unit,
@@ -91,41 +102,44 @@ fun NeedsReviewScreen(
         }
     }
 
+    val headerPill = if (state.totalActionableCount > 0) "${state.totalActionableCount} items" else null
+
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.review_title)) },
+            PrototypeTabHeader(
+                title = stringResource(R.string.review_title),
+                trailingPillText = headerPill,
             )
         },
     ) { padding ->
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(padding)
-                .padding(horizontal = 16.dp),
+                .padding(padding),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item { Spacer(modifier = Modifier.height(4.dp)) }
-
             state.statusMessage?.let { msg ->
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        ),
+                item(key = "status") {
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = msg,
                                 style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.weight(1f),
                             )
                             TextButton(onClick = viewModel::clearStatusMessage) {
@@ -137,16 +151,17 @@ fun NeedsReviewScreen(
             }
 
             if (state.supportsInboxImport && !state.importCardDismissed) {
-                item {
+                item(key = "sms-import-card") {
+                    val hasPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.READ_SMS,
+                    ) == PackageManager.PERMISSION_GRANTED
                     SmsInboxImportCard(
                         isScanning = state.isScanningInbox,
-                        permissionDenied = smsPermissionDenied,
+                        isActive = hasPermission,
+                        permissionDenied = smsPermissionDenied && !hasPermission,
                         onImportClick = {
-                            val hasRead = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.READ_SMS,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (hasRead) {
+                            if (hasPermission) {
                                 smsPermissionDenied = false
                                 viewModel.scanInbox()
                             } else {
@@ -170,47 +185,56 @@ fun NeedsReviewScreen(
                     )
                 }
             } else if (!state.smsSupported) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                item(key = "std-notice") {
+                    PrototypeCard {
                         Text(
                             text = stringResource(R.string.review_standard_build_notice),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(12.dp),
                         )
                     }
                 }
             }
 
             if (state.totalActionableCount > 0) {
-                item {
+                item(key = "tabs") {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        FilterChip(
+                        PrototypePillChip(
+                            text = "${stringResource(R.string.filter_all)} (${state.totalActionableCount})",
                             selected = activeTab == ReviewTab.ALL,
                             onClick = { activeTab = ReviewTab.ALL },
-                            label = { Text("${stringResource(R.string.filter_all)} (${state.totalActionableCount})") },
                         )
-                        FilterChip(
+                        PrototypePillChip(
+                            text = stringResource(R.string.review_tab_sms, state.pendingSms.size),
                             selected = activeTab == ReviewTab.SMS,
                             onClick = { activeTab = ReviewTab.SMS },
-                            label = { Text(stringResource(R.string.review_tab_sms, state.pendingSms.size)) },
                         )
-                        FilterChip(
+                        PrototypePillChip(
+                            text = stringResource(R.string.review_tab_uncategorised, state.transactionsNeedingReview.size),
                             selected = activeTab == ReviewTab.UNCATEGORISED,
                             onClick = { activeTab = ReviewTab.UNCATEGORISED },
-                            label = { Text(stringResource(R.string.review_tab_uncategorised, state.transactionsNeedingReview.size)) },
                         )
-                        FilterChip(
+                        PrototypePillChip(
+                            text = stringResource(R.string.review_tab_duplicates, state.duplicatePairs.size),
                             selected = activeTab == ReviewTab.DUPLICATES,
                             onClick = { activeTab = ReviewTab.DUPLICATES },
-                            label = { Text(stringResource(R.string.review_tab_duplicates, state.duplicatePairs.size)) },
                         )
                     }
+                }
+
+                item(key = "section-title") {
+                    Text(
+                        text = "Help us fill in the gaps",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
                 }
             }
 
@@ -222,12 +246,12 @@ fun NeedsReviewScreen(
             }
 
             if (visibleEmpty) {
-                item {
-                    Card(modifier = Modifier.fillMaxWidth()) {
+                item(key = "empty") {
+                    PrototypeCard {
                         Text(
                             text = stringResource(R.string.review_empty),
                             style = MaterialTheme.typography.bodyMedium,
-                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
                 }
@@ -236,12 +260,6 @@ fun NeedsReviewScreen(
             if ((activeTab == ReviewTab.ALL || activeTab == ReviewTab.DUPLICATES) &&
                 state.duplicatePairs.isNotEmpty()
             ) {
-                item {
-                    Text(
-                        text = stringResource(R.string.review_section_duplicates),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
                 items(
                     items = state.duplicatePairs,
                     key = { "${it.smsTransaction.id}|${it.receiptTransaction.id}" },
@@ -257,12 +275,6 @@ fun NeedsReviewScreen(
             if ((activeTab == ReviewTab.ALL || activeTab == ReviewTab.SMS) &&
                 state.pendingSms.isNotEmpty()
             ) {
-                item {
-                    Text(
-                        text = stringResource(R.string.review_section_unparsed_sms),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
                 items(items = state.pendingSms, key = { it.id }) { sms ->
                     PendingSmsCard(
                         sms = sms,
@@ -275,12 +287,6 @@ fun NeedsReviewScreen(
             if ((activeTab == ReviewTab.ALL || activeTab == ReviewTab.UNCATEGORISED) &&
                 state.transactionsNeedingReview.isNotEmpty()
             ) {
-                item {
-                    Text(
-                        text = stringResource(R.string.review_section_uncategorised),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                }
                 items(items = state.transactionsNeedingReview, key = { it.id }) { tx ->
                     UncategorisedTxCard(
                         tx = tx,
@@ -290,7 +296,7 @@ fun NeedsReviewScreen(
                 }
             }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+            item { Spacer(modifier = Modifier.height(12.dp)) }
         }
     }
 
@@ -329,26 +335,51 @@ fun NeedsReviewScreen(
 @Composable
 private fun SmsInboxImportCard(
     isScanning: Boolean,
+    isActive: Boolean,
     permissionDenied: Boolean,
     onImportClick: () -> Unit,
     onOpenSettings: () -> Unit,
     onSkipClick: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.review_sms_import_title),
-                style = MaterialTheme.typography.titleSmall,
-            )
+    PrototypeCard(cornerRadius = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (isActive) "SMS Auto-Capture Active" else stringResource(R.string.review_sms_import_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (isActive) MaterialTheme.colorScheme.primaryContainer else warningContainerColor(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (isActive) MaterialTheme.colorScheme.primary else warningContentColor(),
+                                ),
+                        )
+                        Text(
+                            text = if (isActive) "ON" else "OFF",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isActive) MaterialTheme.colorScheme.onPrimaryContainer else warningContentColor(),
+                        )
+                    }
+                }
+            }
             Text(
                 text = if (permissionDenied) {
                     stringResource(R.string.review_sms_permission_denied)
@@ -356,19 +387,30 @@ private fun SmsInboxImportCard(
                     stringResource(R.string.review_sms_import_desc)
                 },
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onImportClick, enabled = !isScanning) {
-                    Text(
-                        if (isScanning) {
-                            stringResource(R.string.review_sms_scanning)
-                        } else {
-                            stringResource(R.string.review_sms_import_action)
-                        },
-                    )
-                }
+            Text(
+                text = "Personal chats & OTPs are ignored.",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            PrototypeSecondaryButton(
+                text = if (isScanning) {
+                    stringResource(R.string.review_sms_scanning)
+                } else {
+                    stringResource(R.string.review_sms_import_action)
+                },
+                onClick = onImportClick,
+                enabled = !isScanning,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
                 if (permissionDenied) {
-                    OutlinedButton(onClick = onOpenSettings) {
+                    TextButton(onClick = onOpenSettings) {
                         Text(stringResource(R.string.ocr_scan_action_settings))
                     }
                 } else {
@@ -382,32 +424,58 @@ private fun SmsInboxImportCard(
 }
 
 @Composable
+private fun NeedsReviewBadge(text: String = "Needs review") {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = warningContainerColor(),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = warningContentColor(),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        )
+    }
+}
+
+@Composable
 private fun DuplicatePairCard(
     pair: DuplicatePair,
     onMerge: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    PrototypeCard(cornerRadius = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "${pair.smsTransaction.merchant} · ${Money.format(pair.smsTransaction.amountMinor)}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                NeedsReviewBadge("Duplicate")
+            }
             Text(
-                text = "SMS: ${pair.smsTransaction.merchant} · ${Money.format(pair.smsTransaction.amountMinor)}",
-                style = MaterialTheme.typography.titleSmall,
-            )
-            Text(
-                text = "Receipt: ${pair.receiptTransaction.merchant} · ${Money.format(pair.receiptTransaction.amountMinor)}",
+                text = "SMS & Receipt: ${pair.receiptTransaction.merchant} (${Money.format(pair.receiptTransaction.amountMinor)})",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onMerge) {
-                    Text(stringResource(R.string.action_merge_with_sms))
-                }
-                OutlinedButton(onClick = onDismiss) {
-                    Text(stringResource(R.string.action_keep_separate))
-                }
+                PrototypePrimaryButton(
+                    text = stringResource(R.string.action_merge_with_sms),
+                    onClick = onMerge,
+                    modifier = Modifier.weight(1f),
+                )
+                PrototypeSecondaryButton(
+                    text = stringResource(R.string.action_keep_separate),
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -419,32 +487,34 @@ private fun PendingSmsCard(
     onConvert: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    PrototypeCard(cornerRadius = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(text = sms.sender, style = MaterialTheme.typography.titleSmall)
                 Text(
-                    text = TimestampFormat.format(Instant.ofEpochMilli(sms.receivedAtMillis)),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = "${sms.sender} · ${TimestampFormat.format(Instant.ofEpochMilli(sms.receivedAtMillis))}",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
                 )
+                NeedsReviewBadge()
             }
             Text(
                 text = sms.rawBody,
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 4,
                 overflow = TextOverflow.Ellipsis,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onConvert) {
-                    Text(stringResource(R.string.review_action_convert))
-                }
+                PrototypeSecondaryButton(
+                    text = stringResource(R.string.review_action_convert),
+                    onClick = onConvert,
+                    modifier = Modifier.weight(1f),
+                )
                 TextButton(onClick = onDismiss) {
                     Text(stringResource(R.string.review_action_dismiss))
                 }
@@ -459,26 +529,33 @@ private fun UncategorisedTxCard(
     onCategorise: () -> Unit,
     onOpen: () -> Unit,
 ) {
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(text = tx.merchant, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    text = "${tx.accountTag.label} · ${Money.format(tx.amountMinor)} · ${TimestampFormat.format(tx.occurredAt)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                OutlinedButton(onClick = onCategorise) {
-                    Text(stringResource(R.string.review_action_categorise))
+    PrototypeCard(cornerRadius = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = tx.merchant,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "${tx.accountTag.label} · ${Money.format(tx.amountMinor)} · ${TimestampFormat.format(tx.occurredAt)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
+                NeedsReviewBadge()
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrototypeSecondaryButton(
+                    text = "Review & categorise",
+                    onClick = onCategorise,
+                    modifier = Modifier.weight(1f),
+                )
                 TextButton(onClick = onOpen) {
                     Text(stringResource(R.string.action_edit))
                 }
@@ -521,10 +598,10 @@ private fun ConvertPendingSmsDialog(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TransactionKind.entries.forEach { k ->
-                        FilterChip(
+                        PrototypePillChip(
+                            text = k.name.lowercase().replaceFirstChar { it.uppercase() },
                             selected = kind == k,
                             onClick = { kind = k },
-                            label = { Text(k.name.lowercase().replaceFirstChar { it.uppercase() }) },
                         )
                     }
                 }
@@ -546,12 +623,15 @@ private fun ConvertPendingSmsDialog(
                     text = stringResource(R.string.label_account),
                     style = MaterialTheme.typography.labelMedium,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     AccountTag.entries.forEach { tag ->
-                        FilterChip(
+                        PrototypePillChip(
+                            text = tag.label,
                             selected = account == tag,
                             onClick = { account = tag },
-                            label = { Text(tag.label) },
                         )
                     }
                 }
@@ -559,14 +639,17 @@ private fun ConvertPendingSmsDialog(
                     text = stringResource(R.string.label_category),
                     style = MaterialTheme.typography.labelMedium,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     TransactionCategory.entries
                         .filter { it != TransactionCategory.UNCATEGORISED }
                         .forEach { cat ->
-                            FilterChip(
+                            PrototypePillChip(
+                                text = cat.label,
                                 selected = category == cat,
                                 onClick = { category = cat },
-                                label = { Text(cat.label) },
                             )
                         }
                 }
@@ -609,14 +692,17 @@ private fun QuickCategoriseDialog(
         title = { Text(tx.merchant) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     TransactionCategory.entries
                         .filter { it != TransactionCategory.UNCATEGORISED }
                         .forEach { cat ->
-                            FilterChip(
+                            PrototypePillChip(
+                                text = cat.label,
                                 selected = selected == cat,
                                 onClick = { selected = cat },
-                                label = { Text(cat.label) },
                             )
                         }
                 }

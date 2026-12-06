@@ -2,49 +2,53 @@ package com.hisabkora.app.presentation.auth
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
 import com.hisabkora.app.domain.repo.AuthState
 import com.hisabkora.app.domain.sync.SyncState
+import com.hisabkora.app.presentation.components.PrototypeBackHeader
+import com.hisabkora.app.presentation.components.PrototypeCard
+import com.hisabkora.app.presentation.components.PrototypeFieldCard
+import com.hisabkora.app.presentation.components.PrototypePillChip
+import com.hisabkora.app.presentation.components.PrototypePrimaryButton
+import com.hisabkora.app.presentation.components.PrototypeSecondaryButton
+import com.hisabkora.app.presentation.theme.cardSurfaceColor
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthScreen(
     onSignedIn: () -> Unit,
@@ -105,7 +109,6 @@ fun AuthScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SignedInAccountScreen(
     email: String,
@@ -127,17 +130,12 @@ private fun SignedInAccountScreen(
 
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.account_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
+            PrototypeBackHeader(
+                title = stringResource(R.string.account_title),
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -147,37 +145,64 @@ private fun SignedInAccountScreen(
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            // Mint Hero Card matching M9
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(20.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.account_signed_in_as),
-                        style = MaterialTheme.typography.labelLarge,
+                        text = "Your accounts, connected.",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
                         text = email,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
-                    Text(
-                        text = "Pending: ${syncState.pending} · Failed: ${syncState.failed}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = cardSurfaceColor(),
+                    ) {
+                        Text(
+                            text = "Pending: ${syncState.pending} · Failed: ${syncState.failed}",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        PrototypePrimaryButton(
+                            text = stringResource(R.string.account_sync_now),
+                            onClick = onSyncNow,
+                            modifier = Modifier.weight(1f),
+                        )
+                        PrototypeSecondaryButton(
+                            text = stringResource(R.string.auth_action_sign_out),
+                            onClick = onSignOut,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
 
             oneTimeRecoveryCode?.let { code ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -187,10 +212,13 @@ private fun SignedInAccountScreen(
                         Text(
                             text = "Save your offline recovery code (shown once)",
                             style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         Text(
                             text = code,
                             style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                         )
                         TextButton(onClick = onDismissRecoveryCode) {
                             Text("I saved it")
@@ -214,46 +242,73 @@ private fun SignedInAccountScreen(
                 )
             }
 
-            Button(
-                onClick = onSyncNow,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.account_sync_now))
+            // Security & recovery card
+            PrototypeCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Security & recovery",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    PrototypeSecondaryButton(
+                        text = stringResource(R.string.auth_regenerate_recovery),
+                        onClick = onRegenerateRecoveryCode,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    PrototypeSecondaryButton(
+                        text = stringResource(R.string.auth_change_password),
+                        onClick = { showChangePassword = true },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = "Keep your recovery code somewhere safe. No email or OTP needed.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
-            OutlinedButton(
-                onClick = onOpenBackup,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.backup_title))
+            // Category rules card
+            PrototypeCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Less sorting, more clarity.",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = "Your saved category rules apply automatically to future entries.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    PrototypeSecondaryButton(
+                        text = stringResource(R.string.category_rules_title),
+                        onClick = onOpenCategoryRules,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
 
-            OutlinedButton(
-                onClick = onOpenCategoryRules,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.category_rules_title))
-            }
-
-            OutlinedButton(
-                onClick = onRegenerateRecoveryCode,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.auth_regenerate_recovery))
-            }
-
-            OutlinedButton(
-                onClick = { showChangePassword = true },
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.auth_change_password))
-            }
-
-            OutlinedButton(
-                onClick = onSignOut,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.auth_action_sign_out))
+            // Encrypted backup card
+            PrototypeCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Encrypted Backup",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    Text(
+                        text = "Google Drive App Data · AES-256-GCM",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    PrototypeSecondaryButton(
+                        text = "Manage backup →",
+                        onClick = onOpenBackup,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             }
         }
     }
@@ -313,7 +368,6 @@ private fun ChangePasswordDialog(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AuthContent(
     state: AuthUiState,
@@ -335,19 +389,12 @@ fun AuthContent(
 
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        stringResource(
-                            when {
-                                isRegister -> R.string.auth_action_register
-                                isReset -> R.string.auth_action_reset_password
-                                else -> R.string.auth_action_sign_in
-                            },
-                        ),
-                    )
-                },
+            PrototypeBackHeader(
+                title = "Your account",
+                onBack = onCancel,
             )
         },
     ) { padding ->
@@ -356,94 +403,136 @@ fun AuthContent(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (isRegister) {
-                OutlinedTextField(
-                    value = state.displayName,
-                    onValueChange = onDisplayNameChange,
-                    label = { Text(stringResource(R.string.auth_label_display_name)) },
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "HisabKora",
+                    fontSize = 30.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Text(
+                    text = "হিসাবকরা · Keep the accounts",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
 
-            OutlinedTextField(
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "All core features work without an account",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                    Text(
+                        text = "Sign in only when you want to sync across devices.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    )
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PrototypePillChip(
+                    text = stringResource(R.string.auth_action_sign_in),
+                    selected = !isRegister && !isReset,
+                    onClick = { if (isRegister || isReset) onToggleMode() },
+                )
+                PrototypePillChip(
+                    text = if (isRegister || isReset) {
+                        stringResource(R.string.auth_toggle_to_login)
+                    } else {
+                        stringResource(R.string.auth_toggle_to_register)
+                    },
+                    selected = isRegister,
+                    onClick = onToggleMode,
+                )
+            }
+
+            if (isRegister) {
+                PrototypeFieldCard(
+                    label = stringResource(R.string.auth_label_display_name),
+                    value = state.displayName,
+                    onValueChange = onDisplayNameChange,
+                    placeholder = "Your name",
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
+                )
+            }
+
+            val emailSupport = when {
+                AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_REQUIRED) ->
+                    stringResource(R.string.auth_error_email_required)
+                AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_INVALID) ->
+                    stringResource(R.string.auth_error_email_invalid)
+                else -> null
+            }
+
+            PrototypeFieldCard(
+                label = stringResource(R.string.auth_label_email),
                 value = state.email,
                 onValueChange = onEmailChange,
-                label = { Text(stringResource(R.string.auth_label_email)) },
-                isError = AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_REQUIRED) ||
-                    AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_INVALID),
-                supportingText = {
-                    when {
-                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_REQUIRED) ->
-                            Text(stringResource(R.string.auth_error_email_required))
-                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.EMAIL_INVALID) ->
-                            Text(stringResource(R.string.auth_error_email_invalid))
-                        else -> {}
-                    }
-                },
+                placeholder = "you@example.com",
+                isError = emailSupport != null,
+                supportingText = emailSupport,
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Email,
                     imeAction = ImeAction.Next,
                 ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
             )
 
             if (isReset) {
-                OutlinedTextField(
+                PrototypeFieldCard(
+                    label = stringResource(R.string.auth_label_recovery_code),
                     value = state.recoveryCode,
                     onValueChange = onRecoveryCodeChange,
-                    label = { Text(stringResource(R.string.auth_label_recovery_code)) },
-                    placeholder = { Text("HKRC-XXXX-XXXX-XXXX-XXXX") },
+                    placeholder = "HKRC-XXXX-XXXX-XXXX-XXXX",
                     isError = AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.RECOVERY_REQUIRED),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
 
-            OutlinedTextField(
+            val passwordSupport = when {
+                AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_REQUIRED) ->
+                    stringResource(R.string.auth_error_password_required)
+                AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_TOO_SHORT) ->
+                    stringResource(R.string.auth_password_min)
+                else -> null
+            }
+
+            PrototypeFieldCard(
+                label = if (isReset) "New password" else stringResource(R.string.auth_label_password),
                 value = state.password,
                 onValueChange = onPasswordChange,
-                label = {
-                    Text(
-                        if (isReset) "New password" else stringResource(R.string.auth_label_password),
-                    )
-                },
-                isError = AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_REQUIRED) ||
-                    AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_TOO_SHORT),
-                supportingText = {
-                    when {
-                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_REQUIRED) ->
-                            Text(stringResource(R.string.auth_error_password_required))
-                        AuthUiState.Errors.isActive(errorMask, AuthUiState.Errors.PASSWORD_TOO_SHORT) ->
-                            Text(stringResource(R.string.auth_password_min))
-                        else -> {}
-                    }
-                },
+                placeholder = "••••••••",
+                isError = passwordSupport != null,
+                supportingText = passwordSupport,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(
                     keyboardType = KeyboardType.Password,
                     imeAction = ImeAction.Done,
                 ),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
             )
 
             Button(
                 onClick = onSubmit,
                 enabled = !state.isSubmitting,
+                shape = RoundedCornerShape(14.dp),
+                contentPadding = PaddingValues(vertical = 14.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 if (state.isSubmitting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.padding(end = 8.dp),
-                        strokeWidth = 2.dp,
-                    )
+                    CircularProgressIndicator(modifier = Modifier.padding(end = 8.dp), strokeWidth = 2.dp)
                 }
                 Text(
                     stringResource(
@@ -453,6 +542,7 @@ fun AuthContent(
                             else -> R.string.auth_action_sign_in
                         },
                     ),
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
 
@@ -472,43 +562,32 @@ fun AuthContent(
                 )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                TextButton(onClick = onToggleMode) {
-                    Text(
-                        stringResource(
-                            if (isRegister || isReset) R.string.auth_toggle_to_login
-                            else R.string.auth_toggle_to_register,
-                        ),
-                    )
-                }
-                TextButton(onClick = onCancel) {
-                    Text(stringResource(R.string.entry_action_cancel))
-                }
-            }
-
             if (!isReset) {
                 TextButton(onClick = onOpenResetMode) {
-                    Text(stringResource(R.string.auth_forgot_password))
+                    Text(
+                        text = stringResource(R.string.auth_forgot_password),
+                        color = MaterialTheme.colorScheme.primary,
+                    )
                 }
             }
 
-            OutlinedButton(
+            PrototypeSecondaryButton(
+                text = "Continue offline",
+                onClick = onCancel,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            PrototypeSecondaryButton(
+                text = stringResource(R.string.backup_title),
                 onClick = onOpenBackup,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.backup_title))
-            }
+            )
 
-            OutlinedButton(
+            PrototypeSecondaryButton(
+                text = stringResource(R.string.category_rules_title),
                 onClick = onOpenCategoryRules,
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(stringResource(R.string.category_rules_title))
-            }
+            )
         }
     }
 }

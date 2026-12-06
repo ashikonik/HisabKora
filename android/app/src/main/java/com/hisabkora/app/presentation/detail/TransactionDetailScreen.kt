@@ -3,32 +3,25 @@ package com.hisabkora.app.presentation.detail
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,25 +31,29 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionKind
-import com.hisabkora.app.presentation.components.CategoryAvatar
+import com.hisabkora.app.presentation.components.PrototypeBackHeader
+import com.hisabkora.app.presentation.components.PrototypePillChip
+import com.hisabkora.app.presentation.components.PrototypeSecondaryButton
 import com.hisabkora.app.presentation.components.ZoomableReceiptCard
-import com.hisabkora.app.presentation.theme.ExpenseRed
-import com.hisabkora.app.presentation.theme.IncomeGreen
+import com.hisabkora.app.presentation.theme.cardSurfaceColor
+import com.hisabkora.app.presentation.theme.expenseTextColor
+import com.hisabkora.app.presentation.theme.incomeTextColor
 import com.hisabkora.app.presentation.util.Money
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 private val detailDateFormatter: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.getDefault())
+    DateTimeFormatter.ofPattern("dd/MM/yyyy · HH:mm", Locale.getDefault())
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionDetailScreen(
     transactionId: String,
@@ -83,17 +80,12 @@ fun TransactionDetailScreen(
 
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.detail_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
+            PrototypeBackHeader(
+                title = stringResource(R.string.detail_title),
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -144,6 +136,7 @@ fun TransactionDetailScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TransactionDetailBody(
     tx: Transaction,
@@ -151,63 +144,91 @@ private fun TransactionDetailBody(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val amountColor = if (tx.kind == TransactionKind.INCOME) IncomeGreen else ExpenseRed
+    val isIncome = tx.kind == TransactionKind.INCOME
+    val badgeColor = if (isIncome) incomeTextColor() else expenseTextColor()
+    val kindLabel = stringResource(if (isIncome) R.string.entry_kind_income else R.string.entry_kind_expense)
     val formattedDate = remember(tx.occurredAt) {
         tx.occurredAt.atZone(ZoneId.systemDefault()).format(detailDateFormatter)
     }
+    val sourceLabel = if (!tx.receiptPath.isNullOrBlank() && tx.source.name == "SMS") {
+        "SMS + OCR"
+    } else {
+        tx.source.name
+    }
 
     Column(
-        modifier = modifier
-            .fillMaxSize()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = modifier.fillMaxSize(),
     ) {
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-            shape = RoundedCornerShape(20.dp),
-            modifier = Modifier.fillMaxWidth(),
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                modifier = Modifier.padding(20.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Mint Hero Card matching M5
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                CategoryAvatar(category = tx.category, size = 48.dp)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = cardSurfaceColor(),
+                    ) {
+                        Text(
+                            text = kindLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = badgeColor,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        )
+                    }
+                    Text(
+                        text = Money.formatSignedByKind(tx.amountMinor, tx.kind),
+                        fontSize = 34.sp,
+                        lineHeight = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.displaySmall,
+                    )
                     Text(
                         text = tx.merchant,
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    Text(
-                        text = Money.formatSignedByKind(tx.amountMinor, tx.kind),
-                        style = MaterialTheme.typography.displaySmall,
-                        color = amountColor,
-                    )
-                    Text(
-                        text = "${tx.category.label} · ${tx.accountTag.label} · ${tx.source.name}",
-                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                 }
             }
-        }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // Pill strip below hero: Category, Account, Source
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                DetailRow(stringResource(R.string.ocr_review_occurred_at), formattedDate)
-                DetailRow(stringResource(R.string.label_category), tx.category.label)
-                DetailRow(stringResource(R.string.label_account), tx.accountTag.label)
-                DetailRow(stringResource(R.string.label_source), tx.source.name)
+                PrototypePillChip(text = tx.category.label, selected = true, onClick = {})
+                PrototypePillChip(text = tx.accountTag.label, selected = false, onClick = {})
+                PrototypePillChip(text = sourceLabel, selected = false, onClick = {})
+            }
+
+            // Borderless key-value details directly on surface matching M5
+            Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                DetailRow("Date / Time", formattedDate)
+                if (!tx.note.isNullOrBlank()) {
+                    DetailRow(stringResource(R.string.entry_label_note), tx.note)
+                }
                 if (!tx.txnId.isNullOrBlank()) {
-                    DetailRow(stringResource(R.string.label_txn_id), tx.txnId)
+                    DetailRow("SMS ${stringResource(R.string.label_txn_id)}", tx.txnId)
                 }
                 if (tx.feeMinor > 0L) {
-                    DetailRow(stringResource(R.string.label_fee), Money.format(tx.feeMinor))
+                    DetailRow(
+                        "Fee breakdown",
+                        "Amount ${Money.format(tx.amountMinor)} · Fee ${Money.format(tx.feeMinor)}",
+                    )
                 }
                 if (tx.reportedBalanceMinor != null) {
                     DetailRow(
@@ -215,34 +236,31 @@ private fun TransactionDetailBody(
                         Money.format(tx.reportedBalanceMinor),
                     )
                 }
-                if (!tx.note.isNullOrBlank()) {
-                    DetailRow(stringResource(R.string.entry_label_note), tx.note)
-                }
+            }
+
+            tx.receiptPath?.let { path ->
+                ZoomableReceiptCard(path = path, maxPreviewHeight = 260.dp)
             }
         }
 
-        tx.receiptPath?.let { path ->
-            ZoomableReceiptCard(path = path, maxPreviewHeight = 280.dp)
-        }
-
+        // Bottom 50/50 pills matching M5
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            OutlinedButton(
-                onClick = onDelete,
-                modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Filled.Delete, contentDescription = null)
-                Text("  ${stringResource(R.string.action_delete)}")
-            }
-            Button(
+            PrototypeSecondaryButton(
+                text = stringResource(R.string.action_edit),
                 onClick = onEdit,
                 modifier = Modifier.weight(1f),
-            ) {
-                Icon(Icons.Filled.Edit, contentDescription = null)
-                Text("  ${stringResource(R.string.action_edit)}")
-            }
+            )
+            PrototypeSecondaryButton(
+                text = stringResource(R.string.action_delete),
+                onClick = onDelete,
+                contentColor = expenseTextColor(),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }
@@ -252,6 +270,7 @@ private fun DetailRow(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = label,
@@ -261,6 +280,8 @@ private fun DetailRow(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
         )
     }
 }

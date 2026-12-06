@@ -8,31 +8,24 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -42,18 +35,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.hisabkora.app.R
 import com.hisabkora.app.data.backup.BackupSchedule
+import com.hisabkora.app.presentation.components.PrototypeBackHeader
+import com.hisabkora.app.presentation.components.PrototypeCard
+import com.hisabkora.app.presentation.components.PrototypeFieldCard
+import com.hisabkora.app.presentation.components.PrototypePillChip
+import com.hisabkora.app.presentation.components.PrototypePrimaryButton
+import com.hisabkora.app.presentation.components.PrototypeSecondaryButton
+import com.hisabkora.app.presentation.theme.cardSurfaceColor
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BackupScreen(
     onBack: () -> Unit,
@@ -86,17 +87,12 @@ fun BackupScreen(
 
     Scaffold(
         modifier = modifier,
+        contentWindowInsets = WindowInsets(0),
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.backup_title)) },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                        )
-                    }
-                },
+            PrototypeBackHeader(
+                title = "Encrypted backup",
+                onBack = onBack,
             )
         },
     ) { padding ->
@@ -105,50 +101,71 @@ fun BackupScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            // Status summary
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+            val lastTime = state.settings.lastBackupAtMillis?.let { millis ->
+                DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.US)
+                    .withZone(ZoneId.systemDefault())
+                    .format(Instant.ofEpochMilli(millis))
+            } ?: stringResource(R.string.backup_never)
+
+            // Mint Hero Card matching M9b
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = stringResource(R.string.backup_e2e_heading),
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    val lastTime = state.settings.lastBackupAtMillis?.let { millis ->
-                        DateTimeFormatter.ofPattern("d MMM yyyy, HH:mm", Locale.US)
-                            .withZone(ZoneId.systemDefault())
-                            .format(Instant.ofEpochMilli(millis))
-                    } ?: stringResource(R.string.backup_never)
-                    Text(
-                        text = "Last backup: $lastTime",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Your backup.\nOnly your key.",
+                        fontSize = 24.sp,
+                        lineHeight = 30.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = "Encrypted with AES-256-GCM + PBKDF2 before leaving this device.",
-                        style = MaterialTheme.typography.bodySmall,
+                        text = "Encrypted Backup · Google Drive App Data",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = cardSurfaceColor(),
+                    ) {
+                        Text(
+                            text = "End-to-end encrypted · Last: $lastTime",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
                     state.settings.lastBackupStatus?.let { last ->
-                        Text(text = last, style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            text = last,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                        )
                     }
                 }
             }
 
             state.statusMessage?.let { msg ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text(
                         text = msg,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(12.dp),
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        modifier = Modifier.padding(14.dp),
                     )
                 }
             }
@@ -162,50 +179,45 @@ fun BackupScreen(
             }
 
             // Passphrase setup
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
+            PrototypeCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = stringResource(R.string.backup_passphrase_title),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = if (state.settings.hasPassphrase) {
-                            "A backup passphrase is saved. Keep a copy offline — without it, encrypted backups cannot be unlocked."
+                            "End-to-end encryption passphrase is set. Keep a copy offline — required when restoring."
                         } else {
                             "Choose a passphrase (min 6 chars) used to encrypt Google Drive and local .hkbak backups."
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    OutlinedTextField(
+                    PrototypeFieldCard(
+                        label = stringResource(R.string.backup_passphrase_label),
                         value = passphraseInput,
                         onValueChange = { passphraseInput = it },
-                        label = { Text(stringResource(R.string.backup_passphrase_label)) },
+                        placeholder = "Minimum 6 characters",
                         visualTransformation = PasswordVisualTransformation(),
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
                     )
-                    Button(
+                    PrototypePrimaryButton(
+                        text = stringResource(R.string.backup_passphrase_save),
                         onClick = { viewModel.savePassphrase(passphraseInput) },
                         enabled = !state.isBusy,
-                    ) {
-                        Text(stringResource(R.string.backup_passphrase_save))
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                    )
                 }
             }
 
             // Google Drive appDataFolder section
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+            PrototypeCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = stringResource(R.string.backup_drive_title),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
                     if (!state.isDriveClientConfigured) {
                         Text(
@@ -215,64 +227,64 @@ fun BackupScreen(
                         )
                     } else if (!state.settings.isDriveConnected) {
                         Text(
-                            text = "Back up silently into Google Drive's hidden appDataFolder — identical to WhatsApp backup isolation.",
+                            text = "App Data Folder · Private to HisabKora — identical to WhatsApp backup isolation.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        Button(
+                        PrototypePrimaryButton(
+                            text = stringResource(R.string.backup_drive_connect),
                             onClick = {
-                                val url = viewModel.startDriveConnect() ?: return@Button
+                                val url = viewModel.startDriveConnect() ?: return@PrototypePrimaryButton
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                             },
                             enabled = !state.isBusy,
                             modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(stringResource(R.string.backup_drive_connect))
-                        }
+                        )
                         if (state.awaitOAuthCode) {
-                            OutlinedTextField(
+                            PrototypeFieldCard(
+                                label = "Authorization code (if not auto-returned)",
                                 value = manualOAuthCode,
                                 onValueChange = { manualOAuthCode = it },
-                                label = { Text("Authorization code (if not auto-returned)") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = "Paste OAuth code",
                             )
-                            OutlinedButton(
+                            PrototypeSecondaryButton(
+                                text = "Complete Drive connection",
                                 onClick = { viewModel.completeOAuthCode(manualOAuthCode) },
                                 enabled = !state.isBusy && manualOAuthCode.isNotBlank(),
-                            ) {
-                                Text("Complete Drive connection")
-                            }
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                         }
                     } else {
                         Text(
-                            text = "Connected to Google Drive (appDataFolder)",
+                            text = "App Data Folder · Connected",
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        PrototypePrimaryButton(
+                            text = stringResource(R.string.backup_now),
+                            onClick = viewModel::backupNowToDrive,
+                            enabled = !state.isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        PrototypeSecondaryButton(
+                            text = stringResource(R.string.backup_restore),
+                            onClick = { showDriveRestoreDialog = true },
+                            enabled = !state.isBusy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text(
+                            text = "Auto-backup frequency",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(top = 4.dp),
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = viewModel::backupNowToDrive,
-                                enabled = !state.isBusy,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.backup_now))
-                            }
-                            OutlinedButton(
-                                onClick = { showDriveRestoreDialog = true },
-                                enabled = !state.isBusy,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Text(stringResource(R.string.backup_restore))
-                            }
-                        }
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
                             BackupSchedule.entries.forEach { sched ->
-                                FilterChip(
+                                PrototypePillChip(
+                                    text = sched.label,
                                     selected = state.settings.schedule == sched,
                                     onClick = { viewModel.setSchedule(sched) },
-                                    label = { Text(sched.label) },
                                 )
                             }
                         }
@@ -297,41 +309,37 @@ fun BackupScreen(
                 }
             }
 
-            // Local encrypted .hkbak export / import (zero cloud setup needed)
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
+            // Local encrypted .hkbak export / import
+            PrototypeCard {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = stringResource(R.string.backup_local_title),
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
                     )
                     Text(
                         text = "Export or restore a single encrypted .hkbak snapshot file directly on device storage.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        PrototypePrimaryButton(
+                            text = stringResource(R.string.backup_local_export),
                             onClick = { exportFileLauncher.launch("hisabkora-backup.hkbak") },
                             enabled = !state.isBusy,
                             modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.backup_local_export))
-                        }
-                        OutlinedButton(
+                        )
+                        PrototypeSecondaryButton(
+                            text = stringResource(R.string.backup_local_import),
                             onClick = { importFileLauncher.launch(arrayOf("*/*")) },
                             enabled = !state.isBusy,
                             modifier = Modifier.weight(1f),
-                        ) {
-                            Text(stringResource(R.string.backup_local_import))
-                        }
+                        )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(12.dp))
         }
     }
 

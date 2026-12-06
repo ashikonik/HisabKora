@@ -29,10 +29,33 @@ private val SeedDark = Color(0xFF0F4A24)
 
 val IncomeGreen = Color(0xFF1B873F)
 val ExpenseRed = Color(0xFFB3261E)
+val IncomeGreenDark = Color(0xFF8BD5A8)
+val ExpenseRedDark = Color(0xFFF2B8B5)
+
 val WarningAmber = Color(0xFFB45309)
 val WarningAmberContainer = Color(0xFFFEF3C7)
-val WarningAmberDark = Color(0xFFFBBF24)
-val WarningAmberContainerDark = Color(0xFF422006)
+val WarningAmberDark = Color(0xFFFCD58B)
+val WarningAmberContainerDark = Color(0xFF493915)
+
+val CardLight = Color(0xFFFFFFFF)
+val CardDark = Color(0xFF222822)
+
+val DangerContainerLight = Color(0xFFF9DEDC)
+val OnDangerContainerLight = Color(0xFF410E0B)
+val DangerContainerDark = Color(0xFF5C1D1B)
+val OnDangerContainerDark = Color(0xFFF9DEDC)
+
+@Composable
+fun cardSurfaceColor(): Color =
+    if (isSystemInDarkTheme()) CardDark else CardLight
+
+@Composable
+fun incomeTextColor(): Color =
+    if (isSystemInDarkTheme()) IncomeGreenDark else IncomeGreen
+
+@Composable
+fun expenseTextColor(): Color =
+    if (isSystemInDarkTheme()) ExpenseRedDark else ExpenseRed
 
 @Composable
 fun warningContainerColor(): Color =
@@ -41,6 +64,14 @@ fun warningContainerColor(): Color =
 @Composable
 fun warningContentColor(): Color =
     if (isSystemInDarkTheme()) WarningAmberDark else WarningAmber
+
+@Composable
+fun dangerContainerColor(): Color =
+    if (isSystemInDarkTheme()) DangerContainerDark else DangerContainerLight
+
+@Composable
+fun onDangerContainerColor(): Color =
+    if (isSystemInDarkTheme()) OnDangerContainerDark else OnDangerContainerLight
 
 private val HisabKoraTypography = Typography(
     displaySmall = TextStyle(
