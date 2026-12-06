@@ -44,74 +44,80 @@ export function LoginPage() {
 
   return (
     <main className="min-h-screen flex items-center justify-center bg-[#FBFDF8] px-4 py-8 text-[#191D19]">
-      <div className="w-full max-w-sm">
-        <div className="flex items-center gap-3 mb-2">
-          <div className="h-10 w-10 rounded-xl bg-seed text-white flex items-center justify-center font-bold tracking-tight shadow-sm">
-            HK
-          </div>
-          <div>
-            <h1 className="text-2xl font-bold text-seed-dark leading-tight">
-              HisabKora <span className="font-normal text-base text-neutral-500">· হিসাবকরা</span>
-            </h1>
-            <p className="text-xs text-neutral-500">Keep the accounts.</p>
-          </div>
-        </div>
-        <div className="mb-4" />
+      <div className="w-full max-w-[440px] rounded-3xl bg-white p-8 border border-[#DDE5DB]/70 shadow-sm">
+        <h1 className="text-3xl font-bold text-seed tracking-tight">HisabKora</h1>
+        <p className="text-sm text-[#414942] mt-1">হিসাবকরা</p>
+        <p className="text-xs text-[#414942] mt-1 mb-6">
+          Keep the accounts. Synced from your device.
+        </p>
 
         {newRecoveryBanner ? (
-          <div className="mb-4 rounded-xl border border-seed bg-seed-light p-4 text-xs text-[#00210F]">
+          <div className="mb-4 rounded-2xl border border-seed bg-seed-light p-4 text-xs text-[#00210F]">
             <p className="font-semibold">Save this recovery code offline:</p>
             <p className="mt-1 font-mono select-all">{newRecoveryBanner}</p>
           </div>
         ) : null}
 
-        <form onSubmit={onSubmit} className="space-y-4 bg-white p-6 rounded-2xl border border-[#DDE5DB] shadow-sm">
-          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#FBFDF8] border border-[#DDE5DB] p-1">
-            {(['signin', 'register', 'reset'] as const).map((tab) => (
-              <button
-                key={tab}
-                type="button"
-                onClick={() => {
-                  setMode(tab);
-                  setError(null);
-                }}
-                className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
-                  mode === tab ? 'bg-seed text-white shadow-sm' : 'text-neutral-600 hover:text-neutral-900'
-                }`}
-              >
-                {tab === 'signin' ? 'Sign in' : tab === 'register' ? 'Register' : 'Reset'}
-              </button>
-            ))}
+        <form onSubmit={onSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                setMode('signin');
+                setError(null);
+              }}
+              className={`py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                mode === 'signin'
+                  ? 'bg-seed text-white'
+                  : 'bg-[#DDE5DB] text-[#191D19] hover:bg-[#d2dcd0]'
+              }`}
+            >
+              Sign in
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMode('register');
+                setError(null);
+              }}
+              className={`py-2.5 rounded-xl text-sm font-semibold transition-colors ${
+                mode === 'register'
+                  ? 'bg-seed text-white'
+                  : 'bg-[#DDE5DB] text-[#191D19] hover:bg-[#d2dcd0]'
+              }`}
+            >
+              Register
+            </button>
           </div>
 
-          <label className="block">
-            <span className="text-sm font-medium text-neutral-700">Email</span>
+          <label className="block rounded-xl border border-[#DDE5DB] bg-white px-3.5 py-2.5 focus-within:ring-2 focus-within:ring-seed">
+            <span className="block text-[11px] font-medium text-[#414942]">Email</span>
             <input
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-seed"
+              className="mt-0.5 w-full text-sm text-[#191D19] bg-transparent focus:outline-none"
               placeholder="you@example.com"
             />
           </label>
 
           {mode === 'reset' ? (
-            <label className="block">
-              <span className="text-sm font-medium text-neutral-700">Recovery code</span>
+            <label className="block rounded-xl border border-[#DDE5DB] bg-white px-3.5 py-2.5 focus-within:ring-2 focus-within:ring-seed">
+              <span className="block text-[11px] font-medium text-[#414942]">Recovery code</span>
               <input
                 type="text"
                 required
                 value={recoveryCode}
                 onChange={(e) => setRecoveryCode(e.target.value)}
-                className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 font-mono text-sm focus:outline-none focus:ring-2 focus:ring-seed"
+                className="mt-0.5 w-full font-mono text-sm text-[#191D19] bg-transparent focus:outline-none"
                 placeholder="HKRC-XXXX-XXXX-XXXX-XXXX"
               />
             </label>
           ) : null}
 
-          <label className="block">
-            <span className="text-sm font-medium text-neutral-700">
+          <label className="block rounded-xl border border-[#DDE5DB] bg-white px-3.5 py-2.5 focus-within:ring-2 focus-within:ring-seed">
+            <span className="block text-[11px] font-medium text-[#414942]">
               {mode === 'reset' ? 'New password' : 'Password'}
             </span>
             <input
@@ -120,17 +126,17 @@ export function LoginPage() {
               minLength={mode === 'signin' ? 1 : 8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              className="mt-1 w-full rounded border border-neutral-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-seed"
-              placeholder="••••••••"
+              className="mt-0.5 w-full text-sm text-[#191D19] bg-transparent focus:outline-none"
+              placeholder="••••••••••"
             />
           </label>
 
-          {error ? <p className="text-sm text-expense">{error}</p> : null}
+          {error ? <p className="text-xs font-medium text-expense">{error}</p> : null}
 
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded-xl bg-seed py-2.5 text-sm font-semibold text-white hover:bg-seed-dark disabled:opacity-50"
+            className="w-full rounded-xl bg-seed py-3 text-sm font-semibold text-white hover:bg-seed-dark disabled:opacity-50"
           >
             {busy
               ? 'Please wait…'
@@ -140,9 +146,23 @@ export function LoginPage() {
                   ? 'Create account'
                   : 'Reset password'}
           </button>
+
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setMode(mode === 'reset' ? 'signin' : 'reset');
+                setError(null);
+              }}
+              className="rounded-full bg-[#FBFDF8] border border-[#DDE5DB] px-3.5 py-1.5 text-xs font-semibold text-seed hover:bg-[#DDE5DB]/50"
+            >
+              {mode === 'reset' ? '← Back to Sign in' : 'Reset password with Recovery code'}
+            </button>
+          </div>
         </form>
-        <p className="mt-4 text-center text-xs text-neutral-500">
-          Self-hosted ledger · Offline recovery codes · Zero third-party tracking
+
+        <p className="mt-5 text-xs text-[#414942]">
+          Offline-first on Android. Your data stays yours.
         </p>
       </div>
     </main>
