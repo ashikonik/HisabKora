@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.hisabkora.app.BuildConfig
 import com.hisabkora.app.R
 import com.hisabkora.app.data.backup.BackupSchedule
 import com.hisabkora.app.presentation.components.PrototypeBackHeader
@@ -65,6 +66,9 @@ fun BackupScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     var passphraseInput by remember { mutableStateOf("") }
+    var driveClientIdInput by remember(state.settings.customDriveClientId) {
+        mutableStateOf(state.effectiveDriveClientId)
+    }
     var manualOAuthCode by remember { mutableStateOf("") }
     var restoreSourceUri by remember { mutableStateOf<Uri?>(null) }
     var showDriveRestoreDialog by remember { mutableStateOf(false) }
@@ -219,27 +223,42 @@ fun BackupScreen(
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
-                    if (!state.isDriveClientConfigured) {
-                        Text(
-                            text = stringResource(R.string.backup_drive_not_configured),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    } else if (!state.settings.isDriveConnected) {
+                    if (!state.settings.isDriveConnected) {
                         Text(
                             text = "App Data Folder · Private to HisabKora — identical to WhatsApp backup isolation.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        PrototypePrimaryButton(
-                            text = stringResource(R.string.backup_drive_connect),
-                            onClick = {
-                                val url = viewModel.startDriveConnect() ?: return@PrototypePrimaryButton
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
-                            },
-                            enabled = !state.isBusy,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        if (BuildConfig.GOOGLE_DRIVE_CLIENT_ID.isBlank()) {
+                            Text(
+                                text = "Package: ${BuildConfig.APPLICATION_ID}\nRedirect URI: ${BuildConfig.APPLICATION_ID}:/oauth2redirect\nSee docs/google-drive-setup.md for setup steps.",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            PrototypeFieldCard(
+                                label = "Google Drive OAuth Client ID",
+                                value = driveClientIdInput,
+                                onValueChange = { driveClientIdInput = it },
+                                placeholder = "1234567890-abcdefg.apps.googleusercontent.com",
+                            )
+                            PrototypeSecondaryButton(
+                                text = "Save Client ID",
+                                onClick = { viewModel.saveDriveClientId(driveClientIdInput) },
+                                enabled = !state.isBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        if (state.isDriveClientConfigured) {
+                            PrototypePrimaryButton(
+                                text = stringResource(R.string.backup_drive_connect),
+                                onClick = {
+                                    val url = viewModel.startDriveConnect() ?: return@PrototypePrimaryButton
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                },
+                                enabled = !state.isBusy,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         if (state.awaitOAuthCode) {
                             PrototypeFieldCard(
                                 label = "Authorization code (if not auto-returned)",

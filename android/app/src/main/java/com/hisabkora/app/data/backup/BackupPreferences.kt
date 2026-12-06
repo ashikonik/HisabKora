@@ -20,6 +20,7 @@ data class BackupSettingsSnapshot(
     val schedule: BackupSchedule = BackupSchedule.OFF,
     val wifiOnly: Boolean = true,
     val hasPassphrase: Boolean = false,
+    val customDriveClientId: String = "",
     val isDriveConnected: Boolean = false,
     val lastBackupAtMillis: Long? = null,
     val lastBackupItemCount: Int = 0,
@@ -34,6 +35,8 @@ interface BackupPreferences {
     fun setWifiOnly(wifiOnly: Boolean)
     fun getPassphrase(): String?
     fun setPassphrase(passphrase: String?)
+    fun getCustomDriveClientId(): String?
+    fun setCustomDriveClientId(clientId: String?)
     fun getDriveAccessToken(): String?
     fun getDriveRefreshToken(): String?
     fun getDriveTokenExpiresAtMillis(): Long
@@ -69,6 +72,19 @@ class BackupSettingsStore @Inject constructor(
     override fun setPassphrase(passphrase: String?) {
         prefs.edit().apply {
             if (passphrase.isNullOrEmpty()) remove(KEY_PASSPHRASE) else putString(KEY_PASSPHRASE, passphrase)
+        }.apply()
+        snapshotFlow.value = readSnapshot()
+    }
+
+    override fun getCustomDriveClientId(): String? = prefs.getString(KEY_CUSTOM_DRIVE_CLIENT_ID, null)
+
+    override fun setCustomDriveClientId(clientId: String?) {
+        prefs.edit().apply {
+            if (clientId.isNullOrBlank()) {
+                remove(KEY_CUSTOM_DRIVE_CLIENT_ID)
+            } else {
+                putString(KEY_CUSTOM_DRIVE_CLIENT_ID, clientId.trim())
+            }
         }.apply()
         snapshotFlow.value = readSnapshot()
     }
@@ -129,6 +145,7 @@ class BackupSettingsStore @Inject constructor(
             schedule = schedule,
             wifiOnly = prefs.getBoolean(KEY_WIFI_ONLY, true),
             hasPassphrase = !prefs.getString(KEY_PASSPHRASE, null).isNullOrBlank(),
+            customDriveClientId = prefs.getString(KEY_CUSTOM_DRIVE_CLIENT_ID, null)?.trim().orEmpty(),
             isDriveConnected = hasToken,
             lastBackupAtMillis = lastAt,
             lastBackupItemCount = prefs.getInt(KEY_LAST_BACKUP_COUNT, 0),
@@ -142,6 +159,7 @@ class BackupSettingsStore @Inject constructor(
         const val KEY_SCHEDULE = "schedule"
         const val KEY_WIFI_ONLY = "wifi_only"
         const val KEY_PASSPHRASE = "e2e_passphrase"
+        const val KEY_CUSTOM_DRIVE_CLIENT_ID = "custom_drive_client_id"
         const val KEY_ACCESS_TOKEN = "drive_access_token"
         const val KEY_REFRESH_TOKEN = "drive_refresh_token"
         const val KEY_EXPIRES_AT = "drive_token_expires_at"

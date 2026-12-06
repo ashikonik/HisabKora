@@ -26,7 +26,8 @@ import javax.inject.Inject
 
 data class BackupUiState(
     val settings: BackupSettingsSnapshot = BackupSettingsSnapshot(),
-    val isDriveClientConfigured: Boolean = BuildConfig.GOOGLE_DRIVE_CLIENT_ID.isNotBlank(),
+    val effectiveDriveClientId: String = BuildConfig.GOOGLE_DRIVE_CLIENT_ID.trim(),
+    val isDriveClientConfigured: Boolean = effectiveDriveClientId.isNotBlank(),
     val isBusy: Boolean = false,
     val awaitOAuthCode: Boolean = false,
     val statusMessage: String? = null,
@@ -54,9 +55,11 @@ class BackupViewModel @Inject constructor(
         localState,
         oauthPendingCodeStore.pendingPkce,
     ) { settings, local, pkce ->
+        val clientId = resolveClientId(settings)
         BackupUiState(
             settings = settings,
-            isDriveClientConfigured = BuildConfig.GOOGLE_DRIVE_CLIENT_ID.isNotBlank(),
+            effectiveDriveClientId = clientId,
+            isDriveClientConfigured = clientId.isNotBlank(),
             isBusy = local.isBusy,
             awaitOAuthCode = pkce != null,
             statusMessage = local.statusMessage,
@@ -65,8 +68,39 @@ class BackupViewModel @Inject constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000L),
-        initialValue = BackupUiState(settings = prefs.currentSnapshot()),
+        initialValue = BackupUiState(
+            settings = prefs.currentSnapshot(),
+            effectiveDriveClientId = resolveClientId(prefs.currentSnapshot()),
+            isDriveClientConfigured = resolveClientId(prefs.currentSnapshot()).isNotBlank(),
+        ),
     )
+
+    private fun resolveClientId(settings: BackupSettingsSnapshot): String =
+        settings.customDriveClientId.trim().ifEmpty { BuildConfig.GOOGLE_DRIVE_CLIENT_ID.trim() }
+
+    fun saveDriveClientId(clientId: String) {
+        val clean = clientId.trim()
+        if (clean.isEmpty()) {
+            prefs.setCustomDriveClientId(null)
+            localState.update {
+                it.copy(statusMessage = "Cleared custom Google Drive Client ID", errorMessage = null)
+            }
+            return
+        }
+        if (!clean.contains(".apps.googleusercontent.com")) {
+            localState.update {
+                it.copy(
+                    errorMessage = "Client ID should end with .apps.googleusercontent.com",
+                    statusMessage = null,
+                )
+            }
+            return
+        }
+        prefs.setCustomDriveClientId(clean)
+        localState.update {
+            it.copy(statusMessage = "Google Drive Client ID saved on device", errorMessage = null)
+        }
+    }
 
     init {
         viewModelScope.launch {
@@ -104,13 +138,14 @@ class BackupViewModel @Inject constructor(
     }
 
     fun startDriveConnect(): String? {
-        if (BuildConfig.GOOGLE_DRIVE_CLIENT_ID.isBlank()) {
+        val clientId = resolveClientId(prefs.currentSnapshot())
+        if (clientId.isBlank()) {
             localState.update {
-                it.copy(errorMessage = "Configure hisabkora.googleDriveClientId in local.properties first")
+                it.copy(errorMessage = "Enter and save your Google Drive OAuth Client ID first")
             }
             return null
         }
-        val pkce = GoogleDriveOAuthHelper.buildAuthorizationRequest()
+        val pkce = GoogleDriveOAuthHelper.buildAuthorizationRequest(clientId = clientId)
         oauthPendingCodeStore.setPendingPkce(pkce)
         localState.update {
             it.copy(errorMessage = null, statusMessage = null)

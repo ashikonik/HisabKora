@@ -143,14 +143,18 @@ class BackupRestoreUseCase @Inject constructor(
         )
     }
 
+    private fun effectiveDriveClientId(): String =
+        prefs.getCustomDriveClientId()?.trim()?.takeIf { it.isNotEmpty() }
+            ?: BuildConfig.GOOGLE_DRIVE_CLIENT_ID.trim()
+
     suspend fun completeOAuthAuthorization(
         code: String,
         codeVerifier: String,
         redirectUri: String,
     ): Result<Unit> {
-        val clientId = BuildConfig.GOOGLE_DRIVE_CLIENT_ID.trim()
+        val clientId = effectiveDriveClientId()
         if (clientId.isEmpty()) {
-            return Result.failure(IllegalStateException("Google Drive Client ID is not configured in local.properties"))
+            return Result.failure(IllegalStateException("Enter your Google Drive OAuth Client ID first"))
         }
         val tokenRes = driveClient.exchangeAuthorizationCode(
             clientId = clientId,
@@ -218,7 +222,7 @@ class BackupRestoreUseCase @Inject constructor(
         if (!token.isNullOrBlank() && expiresAt - 60_000L > now) {
             return Result.success(token)
         }
-        val clientId = BuildConfig.GOOGLE_DRIVE_CLIENT_ID.trim()
+        val clientId = effectiveDriveClientId()
         if (!refresh.isNullOrBlank() && clientId.isNotEmpty()) {
             val refreshed = driveClient.refreshAccessToken(clientId, refresh)
             if (refreshed.isSuccess) {

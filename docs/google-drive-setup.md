@@ -23,10 +23,11 @@ keytool -list -v \
   -storepass "<STORE_PASSWORD>" | grep -E "SHA1|SHA256"
 ```
 
-Current generated local release fingerprint:
-- **Release SHA-1:** `6A:34:42:69:0B:5B:54:C0:B2:18:BE:E4:B3:97:D2:59:94:0C:B1:30`
+Current generated keystore fingerprints:
+- **Release SHA-1 (`com.hisabkora.app`):** `6A:34:42:69:0B:5B:54:C0:B2:18:BE:E4:B3:97:D2:59:94:0C:B1:30`
+- **Debug SHA-1 (`com.hisabkora.app.debug`):** `8E:8A:10:AB:A3:10:F7:30:9A:DC:9E:23:CA:BF:62:20:8B:64:5C:36`
 
-If you also test Drive sign-in with **debug builds**, get your debug SHA-1:
+If you test Drive sign-in with another debug keystore, check its SHA-1 via:
 
 ```bash
 keytool -list -v \
@@ -35,8 +36,6 @@ keytool -list -v \
   -storepass android \
   -keypass android | grep SHA1
 ```
-
-*(Note: If Android Studio / Gradle generated the debug keystore under `.tooling/android-home/debug.keystore`, point `-keystore` there instead.)*
 
 ---
 
@@ -84,36 +83,38 @@ Because HisabKora uses OAuth 2.0 + PKCE directly from the app without embedding 
 2. Click **+ Create Credentials → OAuth client ID**.
 3. Choose **Application type: Android**.
 4. Enter:
-   - **Name:** `HisabKora Sideload Release` (or create one per variant you run)
+   - **Name:** `HisabKora Android` (create one per build type you test)
    - **Package name:** match the exact `applicationId` of the APK you install:
-     - `com.hisabkora.app` (Standard Release)
-     - `com.hisabkora.app.sideload` (Sideload Release)
-     - `com.hisabkora.app.debug` (Standard Debug)
-     - `com.hisabkora.app.sideload.debug` (Sideload Debug)
-   - **SHA-1 certificate fingerprint:** paste your Release SHA-1 (or Debug SHA-1 for debug APKs).
+     - `com.hisabkora.app` (Release APK with Release SHA-1 above)
+     - `com.hisabkora.app.debug` (Debug APK with Debug SHA-1 above)
+   - **SHA-1 certificate fingerprint:** paste the matching Release or Debug SHA-1 from Step 1.
 5. **Important — Enable Custom URI Scheme Redirects:**
-   Under **Advanced settings** on the Android OAuth client (required for OAuth 2.0 PKCE browser redirects like `com.hisabkora.app:/oauth2redirect`), check **Enable custom URI scheme** if shown, **OR** if Google Cloud Console restricts PKCE browser redirects on Android clients, create an **iOS/Desktop/Android** client per Google's Native App PKCE documentation and verify the redirect URI scheme matches `android/app/build.gradle.kts` (`hisabkora.oauthRedirectScheme`).
+   Under **Advanced settings** on the Android OAuth client (required for OAuth 2.0 PKCE browser redirects like `com.hisabkora.app:/oauth2redirect` or `com.hisabkora.app.debug:/oauth2redirect`), check **Enable custom URI scheme** if shown.
 6. Copy the generated **Client ID** (looks like `1234567890-abcdefg.apps.googleusercontent.com`).
 
 ---
 
-## Step 6: Configure HisabKora & Rebuild
+## Step 6: Configure HisabKora (In-App or Build-Time)
 
-1. Open gitignored `android/local.properties` and paste your Client ID:
+You can configure the Client ID **directly on your phone** without rebuilding:
+
+1. Open **Account & Sync → Encrypted backup** in the HisabKora app.
+2. Paste your `...apps.googleusercontent.com` Client ID into **Google Drive OAuth Client ID** and tap **Save Client ID**.
+3. Tap **Connect Google Drive** to complete Google sign-in.
+
+*(Optional build-time baking:)* Paste the ID into gitignored `android/local.properties` and rebuild:
 
 ```properties
 hisabkora.googleDriveClientId=1234567890-abcdefg.apps.googleusercontent.com
 ```
 
-2. Build and install the APK onto your Pixel 7 Pro over ADB:
-
 ```bash
 cd android
-./gradlew :app:assembleSideloadRelease
-adb install -r app/build/outputs/apk/sideload/release/app-sideload-release.apk
+./gradlew :app:assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
-*(For debug builds, use `:app:assembleSideloadDebug` and ensure your debug SHA-1 + `.debug` package name are registered in Step 5.)*
+*(For debug builds, use `:app:assembleDebug` and ensure your debug SHA-1 + `com.hisabkora.app.debug` package name are registered in Step 5.)*
 
 ---
 
