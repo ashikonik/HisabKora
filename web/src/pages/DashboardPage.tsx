@@ -76,6 +76,7 @@ export function DashboardPage() {
   const [modalTarget, setModalTarget] = useState<ApiTransaction | null | undefined>(undefined);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [deleteConfirmId, setDeleteConfirmId] = useState<string | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const live = useQuery({
     queryKey: ['transactions', token],
@@ -170,65 +171,138 @@ export function DashboardPage() {
   }, [filtered]);
 
   const periodSlug = selectedMonth === 'ALL' ? 'all' : selectedMonth;
+  const savingsRatePct =
+    incomeMinor > 0 ? Math.round(((incomeMinor - expenseMinor) / incomeMinor) * 100) : null;
 
   return (
-    <main className="min-h-screen bg-[#FBFDF8] text-[#191D19]">
-      <header className="bg-seed text-white px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold">HisabKora · হিসাবকরা</h1>
-          {user ? <p className="text-seed-light text-xs sm:text-sm">{user.email}</p> : null}
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              setMutationError(null);
-              setModalTarget(null);
-            }}
-            className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-seed-dark hover:bg-seed-light"
-          >
-            + Add
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              triggerDownload(
-                buildTransactionsPdf(filtered, 'HisabKora Monthly Report', selectedMonth),
-                `hisabkora-report-${periodSlug}.pdf`,
-                'application/pdf',
-              )
-            }
-            className="rounded-lg bg-seed-dark px-3 py-1.5 text-sm hover:bg-opacity-80"
-          >
-            Export PDF
-          </button>
-          <button
-            type="button"
-            onClick={() =>
-              triggerDownload(
-                buildTransactionsXlsx(filtered),
-                `hisabkora-transactions-${periodSlug}.xlsx`,
-                'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-              )
-            }
-            className="rounded-lg bg-seed-dark px-3 py-1.5 text-sm hover:bg-opacity-80"
-          >
-            Export Excel
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowSecurityModal(true)}
-            className="rounded-lg border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"
-          >
-            Security
-          </button>
-          <button
-            type="button"
-            onClick={signOut}
-            className="rounded-lg border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"
-          >
-            Sign out
-          </button>
+    <main className="min-h-screen bg-[#FBFDF8] text-[#191D19] pb-20 sm:pb-6">
+      <header className="sticky top-0 z-30 bg-seed text-white px-4 sm:px-6 py-3.5 shadow-sm">
+        <div className="max-w-5xl mx-auto flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-lg sm:text-xl font-bold truncate">HisabKora · হিসাবকরা</h1>
+            {user ? <p className="text-seed-light text-xs truncate">{user.email}</p> : null}
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setMutationError(null);
+                setModalTarget(null);
+              }}
+              className="rounded-lg bg-white px-3 py-1.5 text-sm font-semibold text-seed-dark hover:bg-seed-light whitespace-nowrap"
+            >
+              + Add
+            </button>
+
+            {/* Desktop action rail */}
+            <div className="hidden md:flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  triggerDownload(
+                    buildTransactionsPdf(filtered, 'HisabKora Monthly Report', selectedMonth),
+                    `hisabkora-report-${periodSlug}.pdf`,
+                    'application/pdf',
+                  )
+                }
+                className="rounded-lg bg-seed-dark px-3 py-1.5 text-sm hover:bg-opacity-80"
+              >
+                Export PDF
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  triggerDownload(
+                    buildTransactionsXlsx(filtered),
+                    `hisabkora-transactions-${periodSlug}.xlsx`,
+                    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                  )
+                }
+                className="rounded-lg bg-seed-dark px-3 py-1.5 text-sm hover:bg-opacity-80"
+              >
+                Export Excel
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSecurityModal(true)}
+                className="rounded-lg border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"
+              >
+                Security
+              </button>
+              <button
+                type="button"
+                onClick={signOut}
+                className="rounded-lg border border-white/30 px-3 py-1.5 text-sm hover:bg-white/10"
+              >
+                Sign out
+              </button>
+            </div>
+
+            {/* Mobile WebView overflow trigger */}
+            <div className="relative md:hidden">
+              <button
+                type="button"
+                aria-label="More actions"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                className="rounded-lg border border-white/30 px-2.5 py-1.5 text-xs font-medium hover:bg-white/10"
+              >
+                Menu ▾
+              </button>
+              {mobileMenuOpen ? (
+                <div className="absolute right-0 mt-2 w-44 rounded-xl bg-white text-[#191D19] shadow-lg border border-[#DDE5DB] py-1 z-40">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      triggerDownload(
+                        buildTransactionsPdf(filtered, 'HisabKora Monthly Report', selectedMonth),
+                        `hisabkora-report-${periodSlug}.pdf`,
+                        'application/pdf',
+                      );
+                    }}
+                    className="w-full text-left px-4 py-2 text-sm hover:bg-neutral-50"
+                  >
+                    Export PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      triggerDownload(
+                        buildTransactionsXlsx(filtered),
+                        `hisabkora-transactions-${periodSlug}.xlsx`,
+                        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                      );
+                    }}
+                    className="w-full text-left px-4 py-2 text-sm hover:bg-neutral-50"
+                  >
+                    Export Excel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setShowSecurityModal(true);
+                    }}
+                    className="w-full text-left px-4 py-2 text-sm hover:bg-neutral-50"
+                  >
+                    Security
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      signOut();
+                    }}
+                    className="w-full text-left px-4 py-2 text-sm text-expense hover:bg-neutral-50 border-t border-neutral-100"
+                  >
+                    Sign out
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </div>
         </div>
       </header>
 
@@ -255,14 +329,27 @@ export function DashboardPage() {
             </button>
           </div>
         ) : null}
+        {mutationError && modalTarget === undefined ? (
+          <div className="rounded-xl border border-expense/30 bg-red-50 px-4 py-2.5 flex items-center justify-between text-xs text-expense">
+            <span>{mutationError}</span>
+            <button type="button" onClick={() => setMutationError(null)} className="font-semibold underline">
+              Dismiss
+            </button>
+          </div>
+        ) : null}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <KpiCard label="Net Balance" value={formatMinor(netBalance)} accent="bg-seed-light text-[#00210F]" />
-          <KpiCard label="Income" value={`+${formatMinor(incomeMinor)}`} accent="bg-white text-income" />
-          <KpiCard label="Expenses" value={`−${formatMinor(expenseMinor)}`} accent="bg-white text-expense" />
-          <KpiCard label="Transactions" value={String(filtered.length)} accent="bg-white text-neutral-900" />
+          <KpiCard label="Income ↗" value={`+${formatMinor(incomeMinor)}`} accent="bg-white border border-[#DDE5DB] text-income" />
+          <KpiCard label="Expenses ↘" value={`−${formatMinor(expenseMinor)}`} accent="bg-white border border-[#DDE5DB] text-expense" />
+          <KpiCard
+            label="Transactions"
+            value={String(filtered.length)}
+            subtext={savingsRatePct !== null ? `Savings rate: ${savingsRatePct}%` : undefined}
+            accent="bg-white border border-[#DDE5DB] text-neutral-900"
+          />
         </div>
 
-        <div className="bg-white rounded-xl shadow-sm p-4 space-y-3">
+        <div className="bg-white rounded-2xl border border-[#DDE5DB] shadow-sm p-4 space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
             <input
               type="search"
@@ -332,6 +419,7 @@ export function DashboardPage() {
             <BalanceChart transactions={filtered} />
             <CategoryChart
               data={categoryBreakdown}
+              selectedCategory={selectedCategory}
               onSelectCategory={(cat) =>
                 setSelectedCategory((prev) => (prev === cat ? 'ALL' : cat))
               }
@@ -339,7 +427,7 @@ export function DashboardPage() {
           </div>
         ) : null}
 
-        <div className="bg-white rounded-xl shadow-sm overflow-hidden">
+        <div className="bg-white rounded-2xl border border-[#DDE5DB] shadow-sm overflow-hidden">
           {live.isLoading ? (
             <p className="p-6 text-neutral-500">Loading transactions…</p>
           ) : filtered.length === 0 ? (
@@ -350,7 +438,7 @@ export function DashboardPage() {
             <>
               <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-neutral-50 text-neutral-600 border-b">
+                  <thead className="bg-[#FBFDF8] text-neutral-600 border-b border-[#DDE5DB]">
                     <tr>
                       <th className="px-4 py-3 font-medium">Date</th>
                       <th className="px-4 py-3 font-medium">Merchant</th>
@@ -361,27 +449,54 @@ export function DashboardPage() {
                       <th className="px-4 py-3 font-medium text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y">
+                  <tbody className="divide-y divide-neutral-100">
                     {filtered.map((t) => (
-                      <tr key={t.id} className="hover:bg-neutral-50">
-                        <td className="px-4 py-3 whitespace-nowrap text-neutral-500">
+                      <tr key={t.id} className="hover:bg-[#FBFDF8]">
+                        <td className="px-4 py-3 whitespace-nowrap text-neutral-500 tabular-nums">
                           {new Date(t.occurredAt).toLocaleDateString()}
                         </td>
                         <td className="px-4 py-3">
                           <p className="font-medium text-neutral-900">{t.merchant}</p>
                           {t.note ? <p className="text-xs text-neutral-500">{t.note}</p> : null}
+                          {t.txnId ? (
+                            <p className="text-[11px] font-mono text-neutral-400">TxnID: {t.txnId}</p>
+                          ) : null}
                         </td>
                         <td className="px-4 py-3">
-                          <span className="inline-block rounded-full bg-[#DDE5DB] px-2.5 py-0.5 text-xs">
-                            {CATEGORY_LABELS[t.category] ?? t.category}
-                          </span>
+                          <select
+                            aria-label={`Category for ${t.merchant}`}
+                            value={t.category}
+                            disabled={updateMutation.isPending}
+                            onChange={(e) => {
+                              const nextCat = e.target.value as TransactionCategory;
+                              updateMutation.mutate({
+                                id: t.id,
+                                input: { category: nextCat, needsReview: false },
+                              });
+                            }}
+                            className={`rounded-full px-2.5 py-1 text-xs font-medium border focus:outline-none focus:ring-2 focus:ring-seed ${
+                              t.category === 'UNCATEGORISED'
+                                ? 'bg-warning-light text-warning border-warning/30'
+                                : 'bg-[#DDE5DB] text-[#191D19] border-transparent'
+                            }`}
+                          >
+                            {TRANSACTION_CATEGORIES.map((cat) => (
+                              <option key={cat} value={cat}>
+                                {CATEGORY_LABELS[cat]}
+                              </option>
+                            ))}
+                          </select>
                         </td>
                         <td className="px-4 py-3 text-neutral-600">
                           {ACCOUNT_LABELS[t.accountTag] ?? t.accountTag}
                         </td>
-                        <td className="px-4 py-3 text-xs text-neutral-500">{t.source}</td>
+                        <td className="px-4 py-3">
+                          <span className="inline-block rounded-md bg-neutral-100 px-2 py-0.5 text-[11px] font-medium text-neutral-600">
+                            {t.source}
+                          </span>
+                        </td>
                         <td
-                          className={`px-4 py-3 text-right font-semibold whitespace-nowrap ${
+                          className={`px-4 py-3 text-right font-semibold whitespace-nowrap tabular-nums ${
                             t.kind === 'INCOME' ? 'text-income' : 'text-expense'
                           }`}
                         >
@@ -412,41 +527,66 @@ export function DashboardPage() {
                 </table>
               </div>
 
-              <div className="md:hidden divide-y">
+              <div className="md:hidden divide-y divide-neutral-100">
                 {filtered.map((t) => (
-                  <article key={t.id} className="p-4 space-y-2">
+                  <article key={t.id} className="p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <p className="font-medium">{t.merchant}</p>
+                      <div className="min-w-0">
+                        <p className="font-medium truncate">{t.merchant}</p>
                         <p className="text-xs text-neutral-500">
                           {new Date(t.occurredAt).toLocaleDateString()} ·{' '}
-                          {CATEGORY_LABELS[t.category] ?? t.category} ·{' '}
                           {ACCOUNT_LABELS[t.accountTag] ?? t.accountTag} · {t.source}
                         </p>
+                        {t.note ? <p className="text-xs text-neutral-500 truncate mt-0.5">{t.note}</p> : null}
                       </div>
                       <p
-                        className={`font-semibold whitespace-nowrap ${
+                        className={`font-semibold whitespace-nowrap tabular-nums ${
                           t.kind === 'INCOME' ? 'text-income' : 'text-expense'
                         }`}
                       >
                         {formatSigned(Math.abs(t.amountMinor), t.kind)}
                       </p>
                     </div>
-                    <div className="flex justify-end gap-4 text-xs">
-                      <button
-                        type="button"
-                        onClick={() => setModalTarget(t)}
-                        className="font-medium text-seed"
+                    <div className="flex items-center justify-between gap-3 text-xs">
+                      <select
+                        aria-label={`Category for ${t.merchant}`}
+                        value={t.category}
+                        disabled={updateMutation.isPending}
+                        onChange={(e) => {
+                          const nextCat = e.target.value as TransactionCategory;
+                          updateMutation.mutate({
+                            id: t.id,
+                            input: { category: nextCat, needsReview: false },
+                          });
+                        }}
+                        className={`rounded-full px-2.5 py-1 text-xs font-medium border ${
+                          t.category === 'UNCATEGORISED'
+                            ? 'bg-warning-light text-warning border-warning/30'
+                            : 'bg-[#DDE5DB] text-[#191D19] border-transparent'
+                        }`}
                       >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmId(t.id)}
-                        className="font-medium text-expense"
-                      >
-                        Delete
-                      </button>
+                        {TRANSACTION_CATEGORIES.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {CATEGORY_LABELS[cat]}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex gap-4">
+                        <button
+                          type="button"
+                          onClick={() => setModalTarget(t)}
+                          className="font-medium text-seed"
+                        >
+                          Edit
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteConfirmId(t.id)}
+                          className="font-medium text-expense"
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </div>
                   </article>
                 ))}
@@ -502,15 +642,37 @@ export function DashboardPage() {
       {showSecurityModal && token ? (
         <AccountSecurityModal token={token} onClose={() => setShowSecurityModal(false)} />
       ) : null}
+
+      <button
+        type="button"
+        onClick={() => {
+          setMutationError(null);
+          setModalTarget(null);
+        }}
+        className="md:hidden fixed bottom-5 right-5 z-20 rounded-full bg-seed px-5 py-3 text-sm font-semibold text-white shadow-lg hover:bg-seed-dark"
+      >
+        + Add
+      </button>
     </main>
   );
 }
 
-function KpiCard({ label, value, accent }: { label: string; value: string; accent: string }) {
+function KpiCard({
+  label,
+  value,
+  subtext,
+  accent,
+}: {
+  label: string;
+  value: string;
+  subtext?: string;
+  accent: string;
+}) {
   return (
-    <div className={`rounded-xl shadow-sm p-4 ${accent}`}>
+    <div className={`rounded-2xl shadow-sm p-4 ${accent}`}>
       <p className="text-xs opacity-80">{label}</p>
-      <p className="text-xl sm:text-2xl font-bold mt-1">{value}</p>
+      <p className="text-xl sm:text-2xl font-bold mt-1 tabular-nums">{value}</p>
+      {subtext ? <p className="text-[11px] opacity-75 mt-0.5 tabular-nums">{subtext}</p> : null}
     </div>
   );
 }
@@ -544,7 +706,7 @@ function BalanceChart({ transactions }: { transactions: ApiTransaction[] }) {
   const data = Array.from(buckets.entries()).map(([date, amount]) => ({ date, amount }));
 
   return (
-    <div className="bg-white rounded-xl shadow-sm p-5">
+    <div className="bg-white rounded-2xl border border-[#DDE5DB] shadow-sm p-5">
       <h2 className="font-semibold mb-3">Last 14 days (net)</h2>
       <div className="h-56">
         <ResponsiveContainer width="100%" height="100%">
@@ -553,7 +715,7 @@ function BalanceChart({ transactions }: { transactions: ApiTransaction[] }) {
             <XAxis dataKey="date" tickFormatter={(d: string) => d.slice(5)} />
             <YAxis tickFormatter={(v: number) => `${v.toFixed(0)}৳`} width={60} />
             <Tooltip formatter={(value: number) => formatMinor(Math.round(value * 100))} />
-            <Bar dataKey="amount" fill="#1F6F3F" />
+            <Bar dataKey="amount" fill="#1F6F3F" radius={[4, 4, 0, 0]} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -563,40 +725,72 @@ function BalanceChart({ transactions }: { transactions: ApiTransaction[] }) {
 
 function CategoryChart({
   data,
+  selectedCategory,
   onSelectCategory,
 }: {
   data: { category: TransactionCategory; name: string; amount: number }[];
+  selectedCategory: TransactionCategory | 'ALL';
   onSelectCategory: (cat: TransactionCategory) => void;
 }) {
   return (
-    <div className="bg-white rounded-xl shadow-sm p-5">
+    <div className="bg-white rounded-2xl border border-[#DDE5DB] shadow-sm p-5">
       <h2 className="font-semibold mb-3">Expenses by category (tap slice to filter)</h2>
       {data.length === 0 ? (
         <p className="text-sm text-neutral-500">No expense entries in this view.</p>
       ) : (
-        <div className="h-56">
-          <ResponsiveContainer width="100%" height="100%">
-            <PieChart>
-              <Pie
-                data={data}
-                dataKey="amount"
-                nameKey="name"
-                outerRadius={78}
-                onClick={(entry: { category?: TransactionCategory }) => {
-                  if (entry.category) onSelectCategory(entry.category);
-                }}
+        <div className="flex flex-col sm:flex-row items-center gap-4">
+          <div className="h-52 w-full sm:w-52 flex-shrink-0">
+            <ResponsiveContainer width="100%" height="100%">
+              <PieChart>
+                <Pie
+                  data={data}
+                  dataKey="amount"
+                  nameKey="name"
+                  innerRadius={44}
+                  outerRadius={76}
+                  paddingAngle={2}
+                  onClick={(entry: { category?: TransactionCategory }) => {
+                    if (entry.category) onSelectCategory(entry.category);
+                  }}
+                >
+                  {data.map((entry, idx) => (
+                    <Cell
+                      key={entry.category}
+                      fill={CHART_PALETTE[idx % CHART_PALETTE.length]}
+                      opacity={
+                        selectedCategory === 'ALL' || selectedCategory === entry.category ? 1 : 0.35
+                      }
+                      className="cursor-pointer"
+                    />
+                  ))}
+                </Pie>
+                <Tooltip formatter={(value: number) => formatMinor(Math.round(value * 100))} />
+              </PieChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="w-full space-y-1.5 text-xs">
+            {data.slice(0, 6).map((entry, idx) => (
+              <button
+                key={entry.category}
+                type="button"
+                onClick={() => onSelectCategory(entry.category)}
+                className={`w-full flex items-center justify-between rounded-lg px-2 py-1 hover:bg-[#FBFDF8] ${
+                  selectedCategory === entry.category ? 'bg-seed-light/60 font-semibold' : ''
+                }`}
               >
-                {data.map((entry, idx) => (
-                  <Cell
-                    key={entry.category}
-                    fill={CHART_PALETTE[idx % CHART_PALETTE.length]}
-                    className="cursor-pointer"
+                <span className="flex items-center gap-2 truncate">
+                  <span
+                    className="h-2.5 w-2.5 rounded-full flex-shrink-0"
+                    style={{ backgroundColor: CHART_PALETTE[idx % CHART_PALETTE.length] }}
                   />
-                ))}
-              </Pie>
-              <Tooltip formatter={(value: number) => formatMinor(Math.round(value * 100))} />
-            </PieChart>
-          </ResponsiveContainer>
+                  <span className="truncate">{entry.name}</span>
+                </span>
+                <span className="tabular-nums text-neutral-700">
+                  {formatMinor(Math.round(entry.amount * 100))}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       )}
     </div>

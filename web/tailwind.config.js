@@ -11,6 +11,14 @@ export default {
         },
         income: '#1B873F',
         expense: '#B3261E',
+        warning: {
+          DEFAULT: '#B45309',
+          light: '#FEF3C7',
+        },
+        surface: {
+          DEFAULT: '#FBFDF8',
+          variant: '#DDE5DB',
+        },
       },
       fontFamily: {
         // Bengali numerals render correctly in the system font stack.

@@ -43,10 +43,20 @@ export function LoginPage() {
   }
 
   return (
-    <main className="min-h-screen flex items-center justify-center bg-neutral-50 px-4">
+    <main className="min-h-screen flex items-center justify-center bg-[#FBFDF8] px-4 py-8 text-[#191D19]">
       <div className="w-full max-w-sm">
-        <h1 className="text-3xl font-bold text-seed-dark mb-1">HisabKora</h1>
-        <p className="text-neutral-500 mb-6">Keep the accounts.</p>
+        <div className="flex items-center gap-3 mb-2">
+          <div className="h-10 w-10 rounded-xl bg-seed text-white flex items-center justify-center font-bold tracking-tight shadow-sm">
+            HK
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold text-seed-dark leading-tight">
+              HisabKora <span className="font-normal text-base text-neutral-500">· হিসাবকরা</span>
+            </h1>
+            <p className="text-xs text-neutral-500">Keep the accounts.</p>
+          </div>
+        </div>
+        <div className="mb-4" />
 
         {newRecoveryBanner ? (
           <div className="mb-4 rounded-xl border border-seed bg-seed-light p-4 text-xs text-[#00210F]">
@@ -55,8 +65,8 @@ export function LoginPage() {
           </div>
         ) : null}
 
-        <form onSubmit={onSubmit} className="space-y-4 bg-white p-6 rounded-xl shadow-sm">
-          <div className="flex gap-1.5 mb-2">
+        <form onSubmit={onSubmit} className="space-y-4 bg-white p-6 rounded-2xl border border-[#DDE5DB] shadow-sm">
+          <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#FBFDF8] border border-[#DDE5DB] p-1">
             {(['signin', 'register', 'reset'] as const).map((tab) => (
               <button
                 key={tab}
@@ -65,8 +75,8 @@ export function LoginPage() {
                   setMode(tab);
                   setError(null);
                 }}
-                className={`flex-1 py-1.5 rounded text-xs font-medium ${
-                  mode === tab ? 'bg-seed text-white' : 'bg-neutral-100 text-neutral-600'
+                className={`py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                  mode === tab ? 'bg-seed text-white shadow-sm' : 'text-neutral-600 hover:text-neutral-900'
                 }`}
               >
                 {tab === 'signin' ? 'Sign in' : tab === 'register' ? 'Register' : 'Reset'}
@@ -120,7 +130,7 @@ export function LoginPage() {
           <button
             type="submit"
             disabled={busy}
-            className="w-full rounded bg-seed py-2 font-medium text-white hover:bg-seed-dark disabled:opacity-50"
+            className="w-full rounded-xl bg-seed py-2.5 text-sm font-semibold text-white hover:bg-seed-dark disabled:opacity-50"
           >
             {busy
               ? 'Please wait…'
@@ -131,6 +141,9 @@ export function LoginPage() {
                   : 'Reset password'}
           </button>
         </form>
+        <p className="mt-4 text-center text-xs text-neutral-500">
+          Self-hosted ledger · Offline recovery codes · Zero third-party tracking
+        </p>
       </div>
     </main>
   );
