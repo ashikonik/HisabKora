@@ -154,13 +154,21 @@ object XlsxExportGenerator {
     private fun minorToDecimalString(minor: Long): String =
         BigDecimal(minor).movePointLeft(2).toPlainString()
 
-    private fun escapeXml(input: String): String =
-        input
+    private fun escapeXml(input: String): String {
+        val cleaned = buildString(input.length) {
+            for (ch in input) {
+                val code = ch.code
+                val valid = code == 0x09 || code == 0x0A || code == 0x0D || code >= 0x20
+                if (valid) append(ch)
+            }
+        }
+        return cleaned
             .replace("&", "&amp;")
             .replace("<", "&lt;")
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&apos;")
+    }
 
     private fun contentTypesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">

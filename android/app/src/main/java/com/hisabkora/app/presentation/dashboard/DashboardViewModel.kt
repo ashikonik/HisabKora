@@ -2,6 +2,7 @@ package com.hisabkora.app.presentation.dashboard
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hisabkora.app.domain.accounts.AccountsBalanceCalculator
 import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionCategory
@@ -62,22 +63,26 @@ class DashboardViewModel @Inject constructor(
             var income = 0L
             var expense = 0L
             for (tx in filteredRows) {
+                val amt = if (tx.amountMinor == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(tx.amountMinor)
+                val fee = tx.feeMinor.coerceAtLeast(0L)
                 if (tx.kind == TransactionKind.INCOME) {
-                    income += kotlin.math.abs(tx.amountMinor)
+                    income += (amt - fee)
                 } else {
-                    expense += kotlin.math.abs(tx.amountMinor)
+                    expense += (amt + fee)
                 }
             }
-            val heroBalance = if (
-                activeFilter.selectedMonth != null ||
-                activeFilter.selectedAccount != null ||
+            val accountsSummary = AccountsBalanceCalculator.compute(snap.rows)
+            val hasPeriodOrSearchFilter = activeFilter.selectedMonth != null ||
                 activeFilter.selectedCategory != null ||
                 activeFilter.onlyUncategorised ||
                 activeFilter.searchQuery.isNotBlank()
-            ) {
-                income - expense
-            } else {
-                snap.balance
+            val heroBalance = when {
+                hasPeriodOrSearchFilter -> income - expense
+                activeFilter.selectedAccount != null ->
+                    accountsSummary.accounts
+                        .firstOrNull { it.accountTag == activeFilter.selectedAccount }
+                        ?.balanceMinor ?: (income - expense)
+                else -> accountsSummary.combinedBalanceMinor
             }
             DashboardUiState(
                 isLoading = false,

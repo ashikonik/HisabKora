@@ -55,4 +55,17 @@ describe('zero-dependency exports', () => {
     expect(text).toContain('Food');
     expect(text).toContain('bKash');
   });
+
+  it('strips illegal XML control characters in XLSX cells', () => {
+    const bytes = buildTransactionsXlsx([
+      {
+        ...SAMPLE[0]!,
+        merchant: 'Shop\u0000\u0007Name',
+        note: 'Bad\u000BNote',
+      },
+    ]);
+    const text = new TextDecoder().decode(bytes);
+    expect(text).toContain('<t>ShopName</t>');
+    expect(text).toContain('<t>BadNote</t>');
+  });
 });

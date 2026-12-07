@@ -59,9 +59,11 @@ internal object SmsAmountParser {
         if (cleaned.isEmpty()) return null
         val decimal = runCatching { BigDecimal(cleaned) }.getOrNull() ?: return null
         if (decimal < BigDecimal.ZERO) return null
-        return decimal.multiply(BigDecimal(100))
-            .setScale(0, RoundingMode.HALF_UP)
-            .toLong()
+        return runCatching {
+            decimal.multiply(BigDecimal(100))
+                .setScale(0, RoundingMode.HALF_UP)
+                .longValueExact()
+        }.getOrNull()
     }
 
     fun extractTxnId(body: String): String? =

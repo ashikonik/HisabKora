@@ -38,6 +38,14 @@ const KEY_LEN = 64;
 const SALT_LEN = 16;
 
 /**
+ * Dummy hash using real OWASP scrypt parameters (`N=32768, r=8, p=1`) so
+ * failed lookups for unknown emails/missing hashes spend the same scrypt cost
+ * as genuine password/recovery-code verifications.
+ */
+export const DUMMY_PASSWORD_HASH =
+  `scrypt$${N}$${R}$${P}$${'00'.repeat(SALT_LEN)}$${'00'.repeat(KEY_LEN)}`;
+
+/**
  * Heap working set is N * r * 128 bytes. We add 1 MiB of headroom over
  * that floor so r / p / keylen tweaks don't immediately re-trip the cap.
  */

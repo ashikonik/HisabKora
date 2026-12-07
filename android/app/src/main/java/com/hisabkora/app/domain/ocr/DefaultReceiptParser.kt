@@ -79,14 +79,23 @@ class DefaultReceiptParser @Inject constructor() : ReceiptParser {
 
         for (line in lines) {
             val lowered = line.lowercase(Locale.ROOT)
-            val keywordWeight = TOTAL_KEYWORDS
-                .filter { (pattern, _) -> pattern.containsMatchIn(lowered) }
-                .maxByOrNull { it.second }
+            val isSubtotalLine = SUBTOTAL_PATTERN.containsMatchIn(lowered)
+            val keywordWeight = if (isSubtotalLine) {
+                null
+            } else {
+                TOTAL_KEYWORDS
+                    .filter { (pattern, _) -> pattern.containsMatchIn(lowered) }
+                    .maxByOrNull { it.second }
+            }
 
-            val candidate = largestMoneyNumberIn(line)
+            val candidate = largestMoneyNumberIn(line, allowSmallInt = keywordWeight != null)
             if (candidate == null) continue
 
-            val rank = keywordWeight?.second ?: 0
+            val rank = when {
+                isSubtotalLine -> -10
+                keywordWeight != null -> keywordWeight.second
+                else -> 0
+            }
             // A bare number is a guess — could be a phone number, an ID, a
             // quantity, a date fragment. Only trust it as a last resort.
             val confidence = if (keywordWeight != null) Confidence.HIGH else Confidence.LOW
@@ -106,21 +115,24 @@ class DefaultReceiptParser @Inject constructor() : ReceiptParser {
     /**
      * Finds the largest decimal number on [line] that plausibly represents money.
      *
-     * Filters out things that are numeric but not money: long digit runs (IDs,
-     * phone numbers), and values with more than two decimal places (weights,
-     * rates, tax percentages expressed oddly by OCR).
+     * On explicit total lines, decimal values ("450.00") outrank bare integers
+     * ("Inv #123456"), while 1–2 digit bare totals ("Total: 85") remain valid
+     * when no decimal is present.
      */
-    private fun largestMoneyNumberIn(line: String): Long? {
-        val candidates = MONEY_NUMBER.findAll(line).mapNotNull { match ->
-            val text = match.value.replace(",", "")
+    private fun largestMoneyNumberIn(line: String, allowSmallInt: Boolean = false): Long? {
+        val pattern = if (allowSmallInt) MONEY_NUMBER_EXPLICIT_LINE else MONEY_NUMBER
+        val allMatches = pattern.findAll(line).mapNotNull { match ->
+            val raw = match.value
+            val text = raw.replace(",", "")
             val decimal = runCatching { BigDecimal(text) }.getOrNull() ?: return@mapNotNull null
             if (decimal <= BigDecimal.ZERO) return@mapNotNull null
-            // Reject absurd magnitudes — a receipt total over 10 million taka is
-            // far more likely a mis-OCR'd ID than a real amount.
             if (decimal > MAX_PLAUSIBLE_AMOUNT) return@mapNotNull null
-            decimal.setScale(2, RoundingMode.HALF_UP).movePointRight(2).longValueExact()
+            val minor = decimal.setScale(2, RoundingMode.HALF_UP).movePointRight(2).longValueExact()
+            Triple(raw.contains('.'), minor, text)
         }.toList()
-        return candidates.maxOrNull()
+        val decimals = allMatches.filter { it.first }
+        val pool = if (decimals.isNotEmpty()) decimals else allMatches
+        return pool.maxOfOrNull { it.second }
     }
 
     // ------------------------------------------------------------------ date
@@ -314,7 +326,9 @@ class DefaultReceiptParser @Inject constructor() : ReceiptParser {
          *     We deliberately exclude 1- and 2-digit integers to avoid picking
          *     "Table 12" or quantities like "qty 3".
          */
+        val SUBTOTAL_PATTERN = Regex("\\bsub[\\s-]?total\\b", RegexOption.IGNORE_CASE)
         val MONEY_NUMBER = Regex("\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+\\.\\d{1,2}|\\d{3,}")
+        val MONEY_NUMBER_EXPLICIT_LINE = Regex("\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d+\\.\\d{1,2}|\\d+")
 
         val ISO_DATE = Regex("\\b(\\d{4})-(\\d{2})-(\\d{2})\\b")
         val DAY_FIRST_DATE = Regex("\\b(\\d{1,2})[/.-](\\d{1,2})[/.-](\\d{2,4})\\b")

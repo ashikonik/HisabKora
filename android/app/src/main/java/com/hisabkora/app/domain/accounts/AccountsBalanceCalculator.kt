@@ -65,10 +65,15 @@ object AccountsBalanceCalculator {
         }
 
         if (tag == AccountTag.CASH) {
+            val cashLabel = if (rows.all { it.source == TransactionSource.MANUAL }) {
+                "From manual entries"
+            } else {
+                "From cash ledger"
+            }
             return AccountBalance(
                 accountTag = tag,
-                balanceMinor = rows.sumOf { signedMinor(it) },
-                sourceLabel = "From manual entries",
+                balanceMinor = rows.sumOf { signedNetOfFeeMinor(it) },
+                sourceLabel = cashLabel,
                 updatedAt = rows.maxOf { it.occurredAt },
                 transactionCount = rows.size,
             )
@@ -80,31 +85,40 @@ object AccountsBalanceCalculator {
 
         if (latestSmsWithBalance != null) {
             val anchorTime = latestSmsWithBalance.occurredAt
-            val newerNonSmsDelta = rows
-                .filter {
-                    it.id != latestSmsWithBalance.id &&
-                        it.source != TransactionSource.SMS &&
-                        it.occurredAt.isAfter(anchorTime)
-                }
-                .sumOf { signedMinor(it) }
+            val postAnchorRows = rows.filter { row ->
+                row.id != latestSmsWithBalance.id &&
+                    !row.occurredAt.isBefore(anchorTime) &&
+                    when {
+                        row.source != TransactionSource.SMS -> true
+                        row.reportedBalanceMinor == null && row.occurredAt.isAfter(anchorTime) -> true
+                        row.reportedBalanceMinor == null && row.occurredAt == anchorTime ->
+                            row.updatedAt.isAfter(latestSmsWithBalance.updatedAt)
+                        else -> false
+                    }
+            }
+            val newerDelta = postAnchorRows.sumOf { signedNetOfFeeMinor(it) }
+            val latestActivity = (listOf(anchorTime) + postAnchorRows.map { it.occurredAt }).max()
             return AccountBalance(
                 accountTag = tag,
-                balanceMinor = latestSmsWithBalance.reportedBalanceMinor!! + newerNonSmsDelta,
+                balanceMinor = latestSmsWithBalance.reportedBalanceMinor!! + newerDelta,
                 sourceLabel = "From latest SMS",
-                updatedAt = anchorTime,
+                updatedAt = latestActivity,
                 transactionCount = rows.size,
             )
         }
 
         return AccountBalance(
             accountTag = tag,
-            balanceMinor = rows.sumOf { signedMinor(it) },
+            balanceMinor = rows.sumOf { signedNetOfFeeMinor(it) },
             sourceLabel = "From ledger entries",
             updatedAt = rows.maxOf { it.occurredAt },
             transactionCount = rows.size,
         )
     }
 
-    private fun signedMinor(tx: Transaction): Long =
-        if (tx.kind == TransactionKind.INCOME) kotlin.math.abs(tx.amountMinor) else -kotlin.math.abs(tx.amountMinor)
+    internal fun signedNetOfFeeMinor(tx: Transaction): Long {
+        val magnitude = if (tx.amountMinor == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(tx.amountMinor)
+        val fee = tx.feeMinor.coerceAtLeast(0L)
+        return if (tx.kind == TransactionKind.INCOME) magnitude - fee else -(magnitude + fee)
+    }
 }

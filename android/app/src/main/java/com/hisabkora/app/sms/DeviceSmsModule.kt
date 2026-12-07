@@ -72,7 +72,7 @@ class DeviceSmsCaptureCapability @Inject constructor(
                         is SmsIngestionResult.Imported -> imported++
                         SmsIngestionResult.DuplicateSkipped -> duplicates++
                         is SmsIngestionResult.QueuedForReview -> queued++
-                        is SmsIngestionResult.Ignored -> Unit
+                        is SmsIngestionResult.Ignored, is SmsIngestionResult.Failed -> Unit
                     }
                 }
             }

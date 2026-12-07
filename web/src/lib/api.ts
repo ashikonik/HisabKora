@@ -82,8 +82,26 @@ export const api = {
       body: JSON.stringify({ currentPassword, newPassword }),
     }),
 
-  transactions: (token: string) =>
-    request<TransactionsResponse>('/api/v1/transactions?limit=500', { token }),
+  transactions: async (token: string): Promise<TransactionsResponse> => {
+    const pageLimit = 500;
+    const maxPages = 50;
+    const all: TransactionsResponse['transactions'] = [];
+    let offset = 0;
+    let serverTime = new Date().toISOString();
+
+    for (let page = 0; page < maxPages; page++) {
+      const res = await request<TransactionsResponse>(
+        `/api/v1/transactions?limit=${pageLimit}&offset=${offset}`,
+        { token },
+      );
+      serverTime = res.serverTime;
+      all.push(...res.transactions);
+      if (res.transactions.length < pageLimit) break;
+      offset += pageLimit;
+    }
+
+    return { transactions: all, serverTime };
+  },
 
   createTransaction: (token: string, input: CreateTransactionInput) =>
     request<{ transaction: ApiTransaction }>('/api/v1/transactions', {

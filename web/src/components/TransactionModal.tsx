@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { parseDecimalToMinor } from '../lib/money';
 import {
   ACCOUNT_LABELS,
   ACCOUNT_TAGS,
@@ -48,6 +49,7 @@ export function TransactionModal({
   const [category, setCategory] = useState<TransactionCategory>(
     initial?.category ?? 'UNCATEGORISED',
   );
+  const [categoryTouched, setCategoryTouched] = useState(Boolean(initial));
   const [accountTag, setAccountTag] = useState<AccountTag>(initial?.accountTag ?? 'CASH');
   const [occurredLocal, setOccurredLocal] = useState(() =>
     toLocalDateTimeInput(initial?.occurredAt),
@@ -59,18 +61,22 @@ export function TransactionModal({
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setLocalError(null);
-    const parsedAmount = Number(amountText);
-    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setLocalError('Amount must be greater than zero.');
+    const amountMinor = parseDecimalToMinor(amountText);
+    if (amountMinor === null) {
+      setLocalError('Amount must be at least ৳0.01.');
       return;
     }
     if (!merchant.trim()) {
       setLocalError('Merchant is required.');
       return;
     }
+    const parsedOccurred = new Date(occurredLocal);
+    if (Number.isNaN(parsedOccurred.getTime())) {
+      setLocalError('Please enter a valid date and time.');
+      return;
+    }
 
-    const amountMinor = Math.round(parsedAmount * 100);
-    const occurredAt = new Date(occurredLocal).toISOString();
+    const occurredAt = parsedOccurred.toISOString();
 
     if (initial) {
       await onUpdate(initial.id, {
@@ -89,7 +95,7 @@ export function TransactionModal({
         kind,
         amountMinor,
         merchant: merchant.trim(),
-        category,
+        ...(categoryTouched ? { category } : {}),
         accountTag,
         note: note.trim() || null,
         occurredAt,
@@ -185,7 +191,10 @@ export function TransactionModal({
               <span className="text-xs font-medium text-neutral-600">Category</span>
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value as TransactionCategory)}
+                onChange={(e) => {
+                  setCategory(e.target.value as TransactionCategory);
+                  setCategoryTouched(true);
+                }}
                 className="mt-1 w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm bg-white"
               >
                 {TRANSACTION_CATEGORIES.map((cat) => (

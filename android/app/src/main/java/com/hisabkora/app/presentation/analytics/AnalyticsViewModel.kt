@@ -11,6 +11,7 @@ import com.hisabkora.app.domain.export.PdfReportGenerator
 import com.hisabkora.app.domain.export.XlsxExportGenerator
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionCategory
+import com.hisabkora.app.domain.model.TransactionKind
 import com.hisabkora.app.domain.repo.TransactionRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
@@ -50,7 +51,9 @@ class AnalyticsViewModel @Inject constructor(
         val visible = if (catFilter == null) {
             summary.transactions
         } else {
-            summary.transactions.filter { it.category == catFilter }
+            summary.transactions.filter {
+                it.category == catFilter && it.kind == TransactionKind.EXPENSE
+            }
         }
         AnalyticsUiState(
             month = month,

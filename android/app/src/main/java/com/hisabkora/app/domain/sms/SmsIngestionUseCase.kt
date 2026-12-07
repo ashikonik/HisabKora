@@ -9,6 +9,7 @@ import com.hisabkora.app.domain.model.TransactionCategory
 import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.repo.TransactionRepository
 import java.math.BigDecimal
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
@@ -19,6 +20,7 @@ sealed interface SmsIngestionResult {
     data class Imported(val transaction: Transaction) : SmsIngestionResult
     data object DuplicateSkipped : SmsIngestionResult
     data class QueuedForReview(val reviewId: String) : SmsIngestionResult
+    data class Failed(val error: Throwable) : SmsIngestionResult
 }
 
 @Singleton
@@ -43,7 +45,16 @@ class SmsIngestionUseCase @Inject constructor(
         val parsed = SmsParserRegistry.parse(sender, body, receivedAt)
         if (parsed != null) {
             val cleanTxnId = parsed.txnId?.trim()?.takeIf { it.isNotEmpty() }
-            if (cleanTxnId != null && repo.findByTxnId(cleanTxnId) != null) {
+            // When bank/card SMS lacks a provider TrxID, derive a deterministic
+            // fingerprint key so inbox rescans remain idempotent without
+            // needing an extra DB column.
+            val dedupTxnId = cleanTxnId ?: syntheticFingerprint(
+                sender = sender,
+                occurredAt = parsed.occurredAt,
+                amountMinor = parsed.amountMinor,
+                body = body,
+            )
+            if (repo.findByTxnId(dedupTxnId) != null) {
                 return SmsIngestionResult.DuplicateSkipped
             }
 
@@ -54,7 +65,7 @@ class SmsIngestionUseCase @Inject constructor(
             val needsReview = category == TransactionCategory.UNCATEGORISED
 
             val amountDecimal = BigDecimal(parsed.amountMinor).movePointLeft(2)
-            val saved = repo.add(
+            val addResult = repo.add(
                 kind = parsed.kind,
                 amount = amountDecimal,
                 merchant = parsed.merchant,
@@ -63,11 +74,17 @@ class SmsIngestionUseCase @Inject constructor(
                 source = TransactionSource.SMS,
                 category = category,
                 accountTag = parsed.accountTag,
-                txnId = cleanTxnId,
+                txnId = dedupTxnId,
                 feeMinor = parsed.feeMinor,
                 reportedBalanceMinor = parsed.reportedBalanceMinor,
                 needsReview = needsReview,
-            ).getOrNull() ?: return SmsIngestionResult.DuplicateSkipped
+            )
+            val saved = addResult.getOrElse { err ->
+                if (repo.findByTxnId(dedupTxnId) != null) {
+                    return SmsIngestionResult.DuplicateSkipped
+                }
+                return SmsIngestionResult.Failed(err)
+            }
 
             return SmsIngestionResult.Imported(saved)
         }
@@ -90,5 +107,20 @@ class SmsIngestionUseCase @Inject constructor(
             ),
         )
         return SmsIngestionResult.QueuedForReview(deterministicId)
+    }
+
+    private fun syntheticFingerprint(
+        sender: String,
+        occurredAt: Instant,
+        amountMinor: Long,
+        body: String,
+    ): String {
+        val localDay = occurredAt.atZone(SmsAmountParser.DHAKA_ZONE).toLocalDate()
+        val raw = "${SenderFilter.normalizeSender(sender)}|$localDay|$amountMinor|${body.trim()}"
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+            .take(12)
+            .joinToString("") { "%02x".format(it) }
+        return "NOSIG-$digest"
     }
 }

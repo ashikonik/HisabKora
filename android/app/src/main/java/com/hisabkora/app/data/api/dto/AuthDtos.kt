@@ -2,6 +2,10 @@ package com.hisabkora.app.data.api.dto
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 
 /**
  * Mirrors the Fastify Zod schemas in `backend/src/routes/auth.ts`. Email is
@@ -86,5 +90,14 @@ data class UserDto(
 @Serializable
 data class ErrorEnvelope(
     @SerialName("error") val errorCode: String,
-    val issues: List<String>? = null,
-)
+    val issues: List<JsonElement>? = null,
+) {
+    fun formattedIssues(): List<String> = issues.orEmpty().mapNotNull { el ->
+        when (el) {
+            is JsonPrimitive -> el.contentOrNull
+            else -> runCatching {
+                el.jsonObject["message"]?.let { msg -> (msg as? JsonPrimitive)?.contentOrNull }
+            }.getOrNull() ?: el.toString()
+        }
+    }
+}

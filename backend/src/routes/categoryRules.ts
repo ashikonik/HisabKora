@@ -8,14 +8,15 @@ import {
   TRANSACTION_CATEGORIES,
   type TransactionCategory,
 } from '../domain/category.js';
+import { verifyAuthenticatedUser } from '../security/jwtAuth.js';
 
 const UpsertRuleSchema = z.object({
-  merchant: z.string().min(1).max(120),
+  merchant: z.string().trim().min(1).max(120),
   category: z.enum(TRANSACTION_CATEGORIES),
 });
 
 export async function resolveTransactionCategory(
-  db: Database,
+  db: Pick<Database, 'select'>,
   userId: string,
   params: {
     merchant: string;
@@ -89,11 +90,7 @@ export async function categoryRuleRoutes(
   const { db } = opts;
 
   app.addHook('onRequest', async (req, reply) => {
-    try {
-      await req.jwtVerify();
-    } catch {
-      return reply.code(401).send({ error: 'unauthorized' });
-    }
+    await verifyAuthenticatedUser(db, req, reply);
   });
 
   app.get('/api/v1/category-rules', async (req) => {
@@ -131,7 +128,9 @@ export async function categoryRuleRoutes(
   app.delete('/api/v1/category-rules/:merchantKey', async (req, reply) => {
     const userId = (req.user as { sub: string }).sub;
     const { merchantKey } = req.params as { merchantKey: string };
-    const decodedKey = normalizeMerchantKey(decodeURIComponent(merchantKey));
+    // Fastify already URL-decodes route parameters once; calling
+    // decodeURIComponent again throws URIError when keys contain literal '%'.
+    const decodedKey = normalizeMerchantKey(merchantKey);
     const deleted = await db
       .delete(merchantCategoryRules)
       .where(

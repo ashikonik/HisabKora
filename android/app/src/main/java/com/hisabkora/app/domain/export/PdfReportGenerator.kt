@@ -30,7 +30,7 @@ object PdfReportGenerator {
             ops = mutableListOf()
             y = 795
             if (isContinuation) {
-                ops += pdfLine(40, y, "F2", 12, "HisabKora Monthly Financial Statement ($monthLabel) — continued")
+                ops += pdfLine(40, y, "F2", 12, "HisabKora Monthly Financial Statement ($monthLabel) - continued")
                 y -= 24
             } else {
                 ops += pdfLine(40, y, "F2", 17, "HisabKora Monthly Financial Statement")

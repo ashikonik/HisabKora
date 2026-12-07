@@ -58,6 +58,13 @@ class SmsIngestionUseCaseTest {
         val unparsed = useCase.ingest("ABCBANK", "Account notice: Tk 900.00 settled via XYZ987654, TrxID ABC777888.", now)
         assertTrue(unparsed is SmsIngestionResult.QueuedForReview)
         assertEquals(1, reviewDao.rows.value.size)
+
+        // 5. Parsed bank SMS without TrxID still deduplicates on re-ingest
+        val bankNoTxn = "Your A/C ****9876 has been credited with BDT 65,000.00 for Monthly Salary. Avl Bal: BDT 82,000.00"
+        val bankFirst = useCase.ingest("BRACBANK", bankNoTxn, now)
+        assertTrue(bankFirst is SmsIngestionResult.Imported)
+        val bankRepeat = useCase.ingest("BRACBANK", bankNoTxn, now.plusSeconds(120))
+        assertEquals(SmsIngestionResult.DuplicateSkipped, bankRepeat)
     }
 
     private class InMemoryTxRepo : TransactionRepository {

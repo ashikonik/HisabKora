@@ -56,7 +56,7 @@ export async function buildApp({ config, db, log = false }: BuildOpts): Promise<
         cb(null, true);
         return;
       }
-      if (config.corsOrigins.includes(origin)) {
+      if (config.corsOrigins.includes('*') || config.corsOrigins.includes(origin)) {
         cb(null, true);
         return;
       }
@@ -70,8 +70,32 @@ export async function buildApp({ config, db, log = false }: BuildOpts): Promise<
     sign: { expiresIn: config.jwtTtlSeconds },
   });
 
+  if (config.nodeEnv !== 'test') {
+    const windowMs = 60_000;
+    const maxHits = 30;
+    const buckets = new Map<string, number[]>();
+    const guarded = new Set([
+      '/api/v1/auth/login',
+      '/api/v1/auth/register',
+      '/api/v1/auth/reset-password',
+    ]);
+    app.addHook('onRequest', async (req, reply) => {
+      const path = req.url.split('?')[0] ?? req.url;
+      if (!guarded.has(path)) return;
+      const now = Date.now();
+      const key = `${req.ip}:${path}`;
+      const hits = (buckets.get(key) ?? []).filter((t) => now - t < windowMs);
+      if (hits.length >= maxHits) {
+        return reply.code(429).send({ error: 'rate_limited' });
+      }
+      hits.push(now);
+      buckets.set(key, hits);
+    });
+  }
+
   app.get('/api/v1/health', async () => ({
     status: 'ok',
+    ok: true,
     time: new Date().toISOString(),
   }));
 

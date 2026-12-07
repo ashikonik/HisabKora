@@ -62,7 +62,10 @@ data class EncryptedBackupEnvelope(
 ) {
     companion object {
         const val FORMAT_V1 = "hisabkora-e2e-backup-v1"
+        const val KDF_PBKDF2_SHA256 = "PBKDF2WithHmacSHA256"
         const val DEFAULT_PBKDF2_ITERATIONS = 120_000
+        const val MIN_PBKDF2_ITERATIONS = 1_000
+        const val MAX_PBKDF2_ITERATIONS = 1_000_000
     }
 }
 
@@ -132,6 +135,15 @@ object BackupArchiveCodec {
         )
         require(envelope.format == EncryptedBackupEnvelope.FORMAT_V1) {
             "Unsupported backup format: ${envelope.format}"
+        }
+        require(envelope.kdf == EncryptedBackupEnvelope.KDF_PBKDF2_SHA256) {
+            "Unsupported KDF algorithm: ${envelope.kdf}"
+        }
+        require(
+            envelope.iterations in
+                EncryptedBackupEnvelope.MIN_PBKDF2_ITERATIONS..EncryptedBackupEnvelope.MAX_PBKDF2_ITERATIONS,
+        ) {
+            "Unsupported KDF iteration count: ${envelope.iterations}"
         }
 
         val salt = Base64.decode(envelope.saltBase64)

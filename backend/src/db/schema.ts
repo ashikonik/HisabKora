@@ -2,6 +2,7 @@ import {
   bigint,
   boolean,
   index,
+  integer,
   pgTable,
   primaryKey,
   text,
@@ -26,6 +27,7 @@ export const users = pgTable(
     passwordHash: text('password_hash').notNull(),
     displayName: text('display_name'),
     recoveryCodeHash: text('recovery_code_hash'),
+    tokenVersion: integer('token_version').notNull().default(1),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
@@ -61,10 +63,13 @@ export const transactions = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    syncedAt: timestamp('synced_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => ({
     userOccurredIdx: index('transactions_user_occurred_idx').on(t.userId, t.occurredAt),
     userActiveIdx: index('transactions_user_active_idx').on(t.userId, t.deletedAt),
+    userUpdatedIdx: index('transactions_user_updated_idx').on(t.userId, t.updatedAt),
+    userSyncedIdx: index('transactions_user_synced_idx').on(t.userId, t.syncedAt, t.id),
   }),
 );
 

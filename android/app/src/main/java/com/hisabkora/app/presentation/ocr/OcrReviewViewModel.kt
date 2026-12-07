@@ -2,7 +2,9 @@ package com.hisabkora.app.presentation.ocr
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hisabkora.app.data.mapper.toPositiveMinorOrNull
 import com.hisabkora.app.domain.category.CategoryResolver
+import com.hisabkora.app.domain.sms.DuplicateMatchFinder
 import com.hisabkora.app.domain.category.CategoryRuleRepository
 import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
@@ -191,7 +193,8 @@ class OcrReviewViewModel @Inject constructor(
         val errs = mutableListOf<OcrUiState.Errors>()
         if (amountText.isEmpty()) errs += OcrUiState.Errors.AMOUNT_REQUIRED
         val amount = runCatching { BigDecimal(amountText) }.getOrNull()
-        if (amountText.isNotEmpty() && (amount == null || amount.signum() <= 0)) {
+        val validMinor = amount?.let(::toPositiveMinorOrNull)
+        if (amountText.isNotEmpty() && (amount == null || validMinor == null)) {
             errs += OcrUiState.Errors.AMOUNT_INVALID
         }
         if (merchant.isEmpty()) errs += OcrUiState.Errors.MERCHANT_REQUIRED
@@ -209,7 +212,7 @@ class OcrReviewViewModel @Inject constructor(
                 s.stagedReceiptPath,
                 UUID.randomUUID().toString(),
             )
-            val chosenCategory = if (s.categoryExplicitlyChosen || s.category != TransactionCategory.UNCATEGORISED) {
+            val chosenCategory = if (s.categoryExplicitlyChosen) {
                 s.category
             } else {
                 categoryRules?.findCategory(merchant)
@@ -251,9 +254,9 @@ class OcrReviewViewModel @Inject constructor(
         duplicateLookupJob?.cancel()
         val s = _state.value
         val amountMinor = runCatching {
-            BigDecimal(s.amountText.trim()).movePointRight(2).longValueExact()
+            BigDecimal(s.amountText.trim()).let(::toPositiveMinorOrNull)
         }.getOrNull()
-        if (amountMinor == null || amountMinor <= 0L) {
+        if (amountMinor == null) {
             _state.update { it.copy(candidateSmsMatch = null) }
             return
         }
@@ -261,13 +264,12 @@ class OcrReviewViewModel @Inject constructor(
 
         duplicateLookupJob = viewModelScope.launch {
             val all = repo.observeAll().first()
-            val candidate = all.firstOrNull { tx ->
-                tx.source == TransactionSource.SMS &&
-                    tx.receiptPath.isNullOrBlank() &&
-                    tx.kind == s.toTransactionKind() &&
-                    abs(tx.amountMinor - amountMinor) <= (amountMinor * 0.05).toLong().coerceAtLeast(100L) &&
-                    abs(Duration.between(tx.occurredAt, occurredAt).toHours()) <= 48L
-            }
+            val candidate = DuplicateMatchFinder.findBestCandidate(
+                transactions = all,
+                targetKind = s.toTransactionKind(),
+                targetAmountMinor = amountMinor,
+                targetOccurredAt = occurredAt,
+            )
             _state.update { it.copy(candidateSmsMatch = candidate) }
         }
     }

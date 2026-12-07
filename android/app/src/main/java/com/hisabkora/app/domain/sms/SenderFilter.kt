@@ -27,7 +27,7 @@ object SenderFilter {
         "DESCO", "DPDC", "TITAS", "WASA", "NESCO", "NESKO", "BREB",
     )
 
-    private val personalPhoneRegex = Regex("^(\\+?88)?01[3-9]\\d{8}$|^\\+?[0-9]{10,15}$")
+    private val personalPhoneRegex = Regex("^(\\+?88)?01[3-9]\\d{8}$|^\\+[1-9][0-9]{9,14}$")
 
     private val otpKeywords = listOf(
         "otp", "one time password", "one-time password", "verification code",
@@ -67,7 +67,9 @@ object SenderFilter {
 
     fun isKnownFinancialSender(sender: String): Boolean {
         val norm = normalizeSender(sender)
-        return knownSenders.any { known -> norm == known || norm.contains(known) }
+        return knownSenders.any { known ->
+            if (known.length <= 3) norm == known else (norm == known || norm.contains(known))
+        }
     }
 
     fun classify(sender: String, body: String): SenderClassification {

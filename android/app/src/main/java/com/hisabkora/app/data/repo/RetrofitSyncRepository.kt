@@ -232,13 +232,18 @@ class RetrofitSyncRepository @Inject constructor(
      * place to be set and cleared — the `finally` in the caller.
      */
     private suspend fun performRoundTrip(token: String): Result<Unit> {
-            val cursor = try {
-                anchors.read()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                null
-            }
+        var cursor = try {
+            anchors.read()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            null
+        }
+
+        // Push pending/failed backlog in chunks of 500 matching the backend Zod
+        // limit so >500 offline changes drain reliably instead of pinning the
+        // sync cursor before earlier mutations are uploaded.
+        repeat(MAX_SYNC_BATCHES) {
             val now = clock.instant()
             val targets = syncStateDao.pushTargets()
             val changes = pushTargetsAsChanges(targets, now)
@@ -262,12 +267,6 @@ class RetrofitSyncRepository @Inject constructor(
             if (!response.isSuccessful) {
                 val error = response.toSyncError()
                 failTargets(targets, error)
-                // A 401 means the token is dead — expired, revoked, or
-                // minted by a different server. Retrying with it is
-                // doomed, so drop it: the auth state flips to SignedOut
-                // and the coordinator cancels the periodic worker. The
-                // local ledger is untouched; the rows go back to
-                // PENDING once the user signs in again.
                 if (error is SyncError.InvalidCredentials) {
                     tokens.clear()
                 }
@@ -293,20 +292,30 @@ class RetrofitSyncRepository @Inject constructor(
                 return Result.failure(error)
             }
 
+            val nextCursor = SyncCursor(
+                updatedAt = Instant.parse(body.serverTime),
+                id = body.serverId,
+            )
+            cursor = nextCursor
             try {
-                anchors.write(
-                    SyncCursor(
-                        updatedAt = Instant.parse(body.serverTime),
-                        id = body.serverId,
-                    )
-                )
+                anchors.write(nextCursor)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 // A cursor write failure only causes a re-pull next time.
             }
 
-            return Result.success(Unit)
+            if (targets.size < SYNC_BATCH_LIMIT) {
+                return Result.success(Unit)
+            }
+        }
+
+        return Result.success(Unit)
+    }
+
+    private companion object {
+        const val SYNC_BATCH_LIMIT = 500
+        const val MAX_SYNC_BATCHES = 20
     }
 
     private suspend fun pushTargetsAsChanges(
@@ -401,6 +410,16 @@ class RetrofitSyncRepository @Inject constructor(
             transactionDao.deleteById(dto.id)
             syncStateDao.deleteById(dto.id)
         } else {
+            val cleanTxnId = entity.txnId?.trim()?.takeIf { it.isNotEmpty() }
+            if (cleanTxnId != null) {
+                val collision = transactionDao.getByTxnId(cleanTxnId)
+                if (collision != null && collision.id != entity.id) {
+                    // Clean up the duplicate row & its sync_state so Room's
+                    // UNIQUE(txn_id) REPLACE cannot orphan a phantom tombstone.
+                    transactionDao.deleteById(collision.id)
+                    syncStateDao.deleteById(collision.id)
+                }
+            }
             transactionDao.upsert(entity)
             syncStateDao.deleteById(entity.id)
         }
@@ -446,7 +465,7 @@ class RetrofitSyncRepository @Inject constructor(
         return when (code()) {
             401 -> SyncError.InvalidCredentials()
             409 -> SyncError.EmailTaken()
-            400 -> SyncError.InvalidRequest(envelope?.issues ?: emptyList())
+            400 -> SyncError.InvalidRequest(envelope?.formattedIssues() ?: emptyList())
             in 500..599 -> SyncError.ServerError(code())
             else -> SyncError.Unknown()
         }

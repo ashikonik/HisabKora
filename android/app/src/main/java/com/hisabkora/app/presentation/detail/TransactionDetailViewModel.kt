@@ -6,12 +6,14 @@ import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.repo.TransactionRepository
 import com.hisabkora.app.sync.SyncScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
@@ -50,7 +52,9 @@ class TransactionDetailViewModel @Inject constructor(
         viewModelScope.launch {
             val result = repo.delete(tx.id)
             if (result.isSuccess) {
-                tx.receiptPath?.let { path -> runCatching { File(path).delete() } }
+                tx.receiptPath?.let { path ->
+                    withContext(Dispatchers.IO) { runCatching { File(path).delete() } }
+                }
                 syncScheduler.enqueueNow()
                 _events.value = DetailEvent.Deleted
             } else {

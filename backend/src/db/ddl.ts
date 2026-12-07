@@ -55,6 +55,9 @@ export const SCHEMA_STATEMENTS = [
     ALTER TABLE users ADD COLUMN IF NOT EXISTS recovery_code_hash TEXT;
   `,
   `
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INTEGER NOT NULL DEFAULT 1;
+  `,
+  `
     ALTER TABLE transactions ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'UNCATEGORISED';
   `,
   `
@@ -71,6 +74,13 @@ export const SCHEMA_STATEMENTS = [
   `,
   `
     ALTER TABLE transactions ADD COLUMN IF NOT EXISTS needs_review BOOLEAN NOT NULL DEFAULT false;
+  `,
+  `
+    ALTER TABLE transactions ADD COLUMN IF NOT EXISTS synced_at TIMESTAMPTZ NOT NULL DEFAULT now();
+  `,
+  `
+    CREATE INDEX IF NOT EXISTS transactions_user_synced_idx
+      ON transactions (user_id, synced_at, id);
   `,
   `
     CREATE TABLE IF NOT EXISTS merchant_category_rules (

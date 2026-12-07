@@ -15,10 +15,11 @@ import {
 import { useAuth } from '../auth/AuthContext';
 import { AccountSecurityModal } from '../components/AccountSecurityModal';
 import { TransactionModal } from '../components/TransactionModal';
+import { buildDailySpendBuckets, computeAccountsSummary } from '../lib/accounts';
 import { api } from '../lib/api';
 import { buildTransactionsPdf } from '../lib/exportPdf';
 import { buildTransactionsXlsx } from '../lib/exportXlsx';
-import { balanceOf, formatMinor, formatSigned } from '../lib/money';
+import { formatMinor, formatSigned } from '../lib/money';
 import {
   ACCOUNT_LABELS,
   ACCOUNT_TAGS,
@@ -58,6 +59,7 @@ function triggerDownload(bytes: Uint8Array, filename: string, mimeType: string) 
 
 function monthKeyOf(iso: string): string {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'invalid';
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
@@ -119,8 +121,13 @@ export function DashboardPage() {
   const deleteMutation = useMutation({
     mutationFn: (id: string) => api.deleteTransaction(token!, id),
     onSuccess: () => {
+      setMutationError(null);
       setDeleteConfirmId(null);
       void invalidate();
+    },
+    onError: (err) => {
+      setDeleteConfirmId(null);
+      setMutationError(err instanceof Error ? err.message : 'Failed to delete');
     },
   });
 
@@ -131,7 +138,10 @@ export function DashboardPage() {
 
   const availableMonths = useMemo(() => {
     const months = new Set<string>();
-    allTransactions.forEach((t) => months.add(monthKeyOf(t.occurredAt)));
+    allTransactions.forEach((t) => {
+      const k = monthKeyOf(t.occurredAt);
+      if (k !== 'invalid') months.add(k);
+    });
     return Array.from(months).sort().reverse();
   }, [allTransactions]);
 
@@ -153,31 +163,47 @@ export function DashboardPage() {
     });
   }, [allTransactions, search, selectedMonth, selectedCategory, selectedAccount, selectedSource]);
 
-  const netBalance = balanceOf(filtered);
+  const accountsSummary = useMemo(
+    () => computeAccountsSummary(allTransactions),
+    [allTransactions],
+  );
+
   const incomeMinor = filtered
     .filter((t) => t.kind === 'INCOME')
-    .reduce((sum, t) => sum + Math.abs(t.amountMinor), 0);
+    .reduce((sum, t) => sum + Math.max(0, Math.abs(t.amountMinor) - Math.max(0, t.feeMinor ?? 0)), 0);
   const expenseMinor = filtered
     .filter((t) => t.kind === 'EXPENSE')
-    .reduce((sum, t) => sum + Math.abs(t.amountMinor), 0);
+    .reduce((sum, t) => sum + Math.abs(t.amountMinor) + Math.max(0, t.feeMinor ?? 0), 0);
+
+  const hasPeriodOrSearchFilter =
+    selectedMonth !== 'ALL' ||
+    selectedCategory !== 'ALL' ||
+    selectedSource !== 'ALL' ||
+    search.trim().length > 0;
+  const netBalance = hasPeriodOrSearchFilter
+    ? incomeMinor - expenseMinor
+    : selectedAccount !== 'ALL'
+      ? (accountsSummary.accounts.find((a) => a.accountTag === selectedAccount)?.balanceMinor ??
+        incomeMinor - expenseMinor)
+      : accountsSummary.combinedBalanceMinor;
 
   const categoryBreakdown = useMemo(() => {
-    const totals = new Map<TransactionCategory, number>();
-    let totalSpent = 0;
+    const totalsMinor = new Map<TransactionCategory, number>();
+    let totalSpentMinor = 0;
     for (const tx of filtered) {
       if (tx.kind !== 'EXPENSE') continue;
-      const amt = Math.abs(tx.amountMinor) / 100;
-      totalSpent += amt;
-      totals.set(tx.category, (totals.get(tx.category) ?? 0) + amt);
+      const amtMinor = Math.abs(tx.amountMinor);
+      totalSpentMinor += amtMinor;
+      totalsMinor.set(tx.category, (totalsMinor.get(tx.category) ?? 0) + amtMinor);
     }
     return {
-      totalSpent,
-      items: Array.from(totals.entries())
-        .map(([category, amount]) => ({
+      totalSpent: totalSpentMinor / 100,
+      items: Array.from(totalsMinor.entries())
+        .map(([category, amountMinor]) => ({
           category,
           name: CATEGORY_LABELS[category] ?? category,
-          amount: Number(amount.toFixed(2)),
-          pct: totalSpent > 0 ? Math.round((amount / totalSpent) * 100) : 0,
+          amount: Number((amountMinor / 100).toFixed(2)),
+          pct: totalSpentMinor > 0 ? Math.round((amountMinor / totalSpentMinor) * 100) : 0,
         }))
         .sort((a, b) => b.amount - a.amount),
     };
@@ -217,7 +243,11 @@ export function DashboardPage() {
               type="button"
               onClick={() =>
                 triggerDownload(
-                  buildTransactionsPdf(filtered, 'HisabKora Monthly Report', selectedMonth),
+                  buildTransactionsPdf(
+                    filtered,
+                    'HisabKora Monthly Report',
+                    formatMonthHeading(selectedMonth),
+                  ),
                   `hisabkora-report-${periodSlug}.pdf`,
                   'application/pdf',
                 )
@@ -273,7 +303,11 @@ export function DashboardPage() {
                   onClick={() => {
                     setMobileMenuOpen(false);
                     triggerDownload(
-                      buildTransactionsPdf(filtered, 'HisabKora Monthly Report', selectedMonth),
+                      buildTransactionsPdf(
+                        filtered,
+                        'HisabKora Monthly Report',
+                        formatMonthHeading(selectedMonth),
+                      ),
                       `hisabkora-report-${periodSlug}.pdf`,
                       'application/pdf',
                     );
@@ -363,6 +397,19 @@ export function DashboardPage() {
           </div>
         ) : null}
 
+        {live.isError ? (
+          <div className="rounded-xl border border-expense/30 bg-red-50 px-4 py-2.5 flex items-center justify-between text-xs text-expense">
+            <span>
+              {live.error instanceof Error
+                ? live.error.message
+                : 'Could not load transactions from server.'}
+            </span>
+            <button type="button" onClick={() => void live.refetch()} className="font-semibold underline">
+              Retry
+            </button>
+          </div>
+        ) : null}
+
         {mutationError && modalTarget === undefined ? (
           <div className="rounded-xl border border-expense/30 bg-red-50 px-4 py-2.5 flex items-center justify-between text-xs text-expense">
             <span>{mutationError}</span>
@@ -375,9 +422,15 @@ export function DashboardPage() {
         {/* 4 KPI Cards matching W2 & W4 */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
           <KpiCard
-            label="Net Balance"
+            label={hasPeriodOrSearchFilter ? 'Period Net' : 'Net Balance'}
             value={formatMinor(netBalance)}
-            subtext="Across your wallets"
+            subtext={
+              hasPeriodOrSearchFilter
+                ? 'Filtered income − expense'
+                : selectedAccount !== 'ALL'
+                  ? `${ACCOUNT_LABELS[selectedAccount]} balance`
+                  : 'Across your wallets'
+            }
             accent="bg-seed-light text-[#00210F]"
           />
           <KpiCard
@@ -480,10 +533,41 @@ export function DashboardPage() {
           </div>
         </div>
 
+        {/* Wallets Balance Strip aligned with Android AccountsScreen */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+          {accountsSummary.accounts.map((acc) => {
+            const active = selectedAccount === acc.accountTag;
+            return (
+              <button
+                key={acc.accountTag}
+                type="button"
+                onClick={() =>
+                  setSelectedAccount((prev) => (prev === acc.accountTag ? 'ALL' : acc.accountTag))
+                }
+                className={`text-left rounded-xl p-3 border transition-colors ${
+                  active
+                    ? 'bg-seed-light border-seed text-[#00210F]'
+                    : 'bg-white border-[#DDE5DB]/70 hover:border-seed/50 text-[#191D19]'
+                }`}
+              >
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-[#414942]">
+                  {ACCOUNT_LABELS[acc.accountTag] ?? acc.accountTag}
+                </p>
+                <p className="mt-1 text-sm font-bold tabular-nums">{formatMinor(acc.balanceMinor)}</p>
+                <p className="mt-0.5 text-[10px] text-[#414942] truncate">{acc.sourceLabel}</p>
+              </button>
+            );
+          })}
+        </div>
+
         {/* Charts Row matching W2 */}
         {filtered.length > 0 ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            <BalanceChart transactions={filtered} periodLabel={formatMonthHeading(selectedMonth)} />
+            <BalanceChart
+              transactions={filtered}
+              selectedMonth={selectedMonth}
+              periodLabel={formatMonthHeading(selectedMonth)}
+            />
             <CategoryChart
               breakdown={categoryBreakdown}
               selectedCategory={selectedCategory}
@@ -655,7 +739,10 @@ export function DashboardPage() {
                       <div className="flex gap-4">
                         <button
                           type="button"
-                          onClick={() => setModalTarget(t)}
+                          onClick={() => {
+                            setMutationError(null);
+                            setModalTarget(t);
+                          }}
                           className="font-semibold text-seed"
                         >
                           Edit
@@ -681,14 +768,20 @@ export function DashboardPage() {
           <span>
             {formatMonthHeading(selectedMonth)} snapshot ·{' '}
             {savingsRatePct !== null
-              ? `You kept ${savingsRatePct}% of your income.`
+              ? savingsRatePct >= 0
+                ? `You kept ${savingsRatePct}% of your income.`
+                : `Spending exceeded income by ${-savingsRatePct}%.`
               : `${filtered.length} recorded transactions.`}
           </span>
           <button
             type="button"
             onClick={() =>
               triggerDownload(
-                buildTransactionsPdf(filtered, 'HisabKora Monthly Report', selectedMonth),
+                buildTransactionsPdf(
+                  filtered,
+                  'HisabKora Monthly Report',
+                  formatMonthHeading(selectedMonth),
+                ),
                 `hisabkora-report-${periodSlug}.pdf`,
                 'application/pdf',
               )
@@ -706,7 +799,11 @@ export function DashboardPage() {
           type="button"
           onClick={() =>
             triggerDownload(
-              buildTransactionsPdf(filtered, 'HisabKora Monthly Report', selectedMonth),
+              buildTransactionsPdf(
+                filtered,
+                'HisabKora Monthly Report',
+                formatMonthHeading(selectedMonth),
+              ),
               `hisabkora-report-${periodSlug}.pdf`,
               'application/pdf',
             )
@@ -799,37 +896,14 @@ function KpiCard({
 
 function BalanceChart({
   transactions,
+  selectedMonth,
   periodLabel,
 }: {
   transactions: ApiTransaction[];
+  selectedMonth: string;
   periodLabel: string;
 }) {
-  function localDayKey(d: Date): string {
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-
-  const today = new Date();
-  const start = new Date(today);
-  start.setDate(start.getDate() - 13);
-
-  const buckets = new Map<string, number>();
-  for (let i = 0; i < 14; i++) {
-    const day = new Date(start);
-    day.setDate(start.getDate() + i);
-    buckets.set(localDayKey(day), 0);
-  }
-
-  for (const t of transactions) {
-    const day = localDayKey(new Date(t.occurredAt));
-    if (buckets.has(day)) {
-      buckets.set(day, (buckets.get(day) ?? 0) + Math.abs(t.amountMinor) / 100);
-    }
-  }
-
-  const data = Array.from(buckets.entries()).map(([date, amount]) => ({ date, amount }));
+  const data = buildDailySpendBuckets(transactions, selectedMonth);
 
   return (
     <div className="bg-white rounded-2xl border border-[#DDE5DB]/70 p-5">

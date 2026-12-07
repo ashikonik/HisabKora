@@ -147,11 +147,11 @@ fun DashboardContent(
         AuthState.SignedOut -> stringResource(R.string.auth_action_sign_in)
     }
 
-    val zone = remember { ZoneId.systemDefault() }
-    val today = remember { LocalDate.now(zone) }
-    val yesterday = remember(today) { today.minusDays(1) }
+    val zone = ZoneId.systemDefault()
+    val today = LocalDate.now(zone)
+    val yesterday = today.minusDays(1)
     val headerDateFormatter = remember { DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.getDefault()) }
-    val grouped = remember(state.transactions, today) {
+    val grouped = remember(state.transactions, zone) {
         state.transactions.groupBy { tx -> tx.occurredAt.atZone(zone).toLocalDate() }
     }
 
@@ -628,9 +628,9 @@ private fun TransactionRow(
     modifier: Modifier = Modifier,
 ) {
     val amountColor = if (txn.kind == TransactionKind.INCOME) incomeTextColor() else expenseTextColor()
-    val zone = remember { ZoneId.systemDefault() }
+    val zone = ZoneId.systemDefault()
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()) }
-    val timeLabel = remember(txn.occurredAt) { txn.occurredAt.atZone(zone).format(timeFormatter) }
+    val timeLabel = remember(txn.occurredAt, zone) { txn.occurredAt.atZone(zone).format(timeFormatter) }
     val metaParts = buildList {
         add(timeLabel)
         add(txn.accountTag.label)

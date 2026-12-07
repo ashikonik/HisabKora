@@ -61,7 +61,16 @@ After that the API container runs the migration on every start (idempotent raw D
 
 ## Vercel — Web
 
-The web app is a static Vite build; deploy hooks are:
+The web app is a static Vite SPA. [web/vercel.json](../web/vercel.json) provides SPA fallback rewrites (`/(.*) -> /index.html`) matching [web/nginx.conf](../web/nginx.conf).
+
+In Vercel project settings:
+- **Root Directory:** `web`
+- **Framework Preset:** `Vite`
+- **Build Command:** `npm run build`
+- **Output Directory:** `dist`
+- **Environment Variable:** `VITE_API_URL=https://hisabkora-api.onrender.com`
+
+Or deploy directly from the CLI:
 
 ```sh
 cd web
@@ -69,21 +78,19 @@ echo "VITE_API_URL=https://hisabkora-api.onrender.com" > .env.production
 vercel --prod
 ```
 
-The bundle is small enough to fit in the free hobby tier's bandwidth cap. Set the
-same `VITE_API_URL` as a Vercel project env if you prefer the UI to manage it.
+Make sure `CORS_ORIGINS` on the backend (`infra/render.yaml` / Render env) includes your deployed `https://<your-app>.vercel.app` origin.
 
 ## GitHub Releases — APK
 
-Both Play-Store-safe and sideload-only flavors build from the same Gradle module:
+HisabKora builds as a single unified APK supporting both on-device receipt OCR and runtime-gated Bangladeshi SMS capture (earlier dual-flavor history is preserved at tag `v1.0-dual-flavor`):
 
 ```sh
 cd android
-./gradlew :app:assembleDebug      # → app-debug.apk  (no SMS, ships to anyone)
-./gradlew :app:assembleRelease    # → signed with a debug-key upload key
+./gradlew :app:assembleDebug      # → app-debug.apk
+./gradlew :app:assembleRelease    # → app-release.apk (signed via android/local.properties)
 ```
 
-A `gh release create v0.1.0 ./app/build/outputs/apk/debug/app-debug.apk` plus the
-sideload-only APK as a `--prerelease` asset is the documented distribution path.
+Create a release asset via `gh release create v0.1.0 ./app/build/outputs/apk/release/app-release.apk` (or attach `app-debug.apk` for testing).
 
 ## First-run smoke test (cloud)
 

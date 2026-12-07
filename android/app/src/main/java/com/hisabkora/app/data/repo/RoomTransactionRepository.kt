@@ -6,6 +6,7 @@ import com.hisabkora.app.data.db.SyncStateDao
 import com.hisabkora.app.data.db.SyncStateEntity
 import com.hisabkora.app.data.db.TransactionDao
 import com.hisabkora.app.data.db.TransactionEntity
+import com.hisabkora.app.data.mapper.MAX_SAFE_MINOR_UNITS
 import com.hisabkora.app.data.mapper.toDomain
 import com.hisabkora.app.data.mapper.toSignedMinor
 import com.hisabkora.app.domain.category.CategoryResolver
@@ -81,10 +82,14 @@ class RoomTransactionRepository @Inject constructor(
             )
 
             val nowMillis = occurredAt.toEpochMilli()
+            val signedMinor = toSignedMinor(amount, kind)
+            require(signedMinor != 0L && kotlin.math.abs(signedMinor) <= MAX_SAFE_MINOR_UNITS) {
+                "Amount minor units out of supported range: $signedMinor"
+            }
             val entity = TransactionEntity(
                 id = UUID.randomUUID().toString(),
                 kind = kind.name,
-                amountMinor = toSignedMinor(amount, kind),
+                amountMinor = signedMinor,
                 currency = CURRENCY,
                 merchant = trimmedMerchant,
                 note = cleanNote,
@@ -124,12 +129,16 @@ class RoomTransactionRepository @Inject constructor(
             require(amount > BigDecimal.ZERO) { "Amount must be positive, got $amount" }
             require(merchant.isNotBlank()) { "Merchant must not be blank" }
 
+            val signedMinor = toSignedMinor(amount, kind)
+            require(signedMinor != 0L && kotlin.math.abs(signedMinor) <= MAX_SAFE_MINOR_UNITS) {
+                "Amount minor units out of supported range: $signedMinor"
+            }
             val existing = dao.getById(id.toString())
                 ?: throw NoSuchElementException("Transaction $id not found")
 
             val updated = existing.copy(
                 kind = kind.name,
-                amountMinor = toSignedMinor(amount, kind),
+                amountMinor = signedMinor,
                 merchant = merchant.trim(),
                 note = note?.trim()?.takeIf { it.isNotEmpty() },
                 occurredAtMillis = occurredAt.toEpochMilli(),

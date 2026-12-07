@@ -16,7 +16,7 @@ import java.util.UUID
 internal fun TransactionEntity.toDomain(): Transaction = Transaction(
     id = UUID.fromString(id),
     kind = parseEnumOrDefault(kind, TransactionKind.EXPENSE),
-    amountMinor = kotlin.math.abs(amountMinor),
+    amountMinor = if (amountMinor == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(amountMinor),
     currency = currency,
     merchant = merchant,
     note = note,
@@ -114,12 +114,18 @@ internal fun TransactionDto.toEntityOrNull(existingReceiptPath: String? = null):
 
 private fun signedAmount(wireMinor: Long, rawKind: String): Long {
     val kind = parseEnumOrDefault(rawKind, TransactionKind.EXPENSE)
-    return if (kind == TransactionKind.INCOME) {
-        kotlin.math.abs(wireMinor)
-    } else {
-        -kotlin.math.abs(wireMinor)
-    }
+    val mag = if (wireMinor == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(wireMinor)
+    return if (kind == TransactionKind.INCOME) mag else -mag
 }
+
+internal const val MAX_SAFE_MINOR_UNITS: Long = 9_007_199_254_740_991L
+
+internal fun toPositiveMinorOrNull(amount: BigDecimal): Long? =
+    runCatching {
+        amount.movePointRight(2)
+            .setScale(0, RoundingMode.HALF_UP)
+            .longValueExact()
+    }.getOrNull()?.takeIf { it in 1L..MAX_SAFE_MINOR_UNITS }
 
 internal fun toSignedMinor(
     amount: BigDecimal,

@@ -1,3 +1,4 @@
+import { localDateKey } from './money';
 import { ACCOUNT_LABELS, CATEGORY_LABELS, type ApiTransaction } from '../types';
 
 const encoder = new TextEncoder();
@@ -23,7 +24,14 @@ function crc32(bytes: Uint8Array): number {
 }
 
 function escapeXml(value: string): string {
-  return value
+  let clean = '';
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i);
+    if (code === 0x09 || code === 0x0a || code === 0x0d || code >= 0x20) {
+      clean += value[i];
+    }
+  }
+  return clean
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -161,16 +169,19 @@ function buildStoredZip(files: ReadonlyArray<{ name: string; content: string }>)
 export function buildTransactionsXlsx(transactions: ApiTransaction[]): Uint8Array {
   const txRows: CellValue[][] = [
     ['Date', 'Merchant', 'Category', 'Account', 'Amount (BDT)', 'Type', 'Source', 'Note'],
-    ...transactions.map((tx) => [
-      tx.occurredAt.slice(0, 10),
-      tx.merchant,
-      CATEGORY_LABELS[tx.category] ?? tx.category,
-      ACCOUNT_LABELS[tx.accountTag] ?? tx.accountTag,
-      Number((tx.amountMinor / 100).toFixed(2)),
-      tx.kind,
-      tx.source,
-      tx.note ?? '',
-    ]),
+    ...transactions.map((tx) => {
+      const signedMinor = tx.kind === 'INCOME' ? Math.abs(tx.amountMinor) : -Math.abs(tx.amountMinor);
+      return [
+        localDateKey(tx.occurredAt),
+        tx.merchant,
+        CATEGORY_LABELS[tx.category] ?? tx.category,
+        ACCOUNT_LABELS[tx.accountTag] ?? tx.accountTag,
+        Number((signedMinor / 100).toFixed(2)),
+        tx.kind,
+        tx.source,
+        tx.note ?? '',
+      ];
+    }),
   ];
 
   const incomeMinor = transactions

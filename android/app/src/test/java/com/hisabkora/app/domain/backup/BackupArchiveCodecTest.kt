@@ -69,5 +69,11 @@ class BackupArchiveCodecTest {
         val archiveBytes = BackupArchiveCodec.seal(payload, "correct-phrase-123", iterations = 2_000).getOrThrow()
         val wrongOpen = BackupArchiveCodec.open(archiveBytes, "wrong-phrase-456")
         assertTrue(wrongOpen.isFailure)
+
+        // Reject unsupported KDF / out-of-range iterations
+        val tamperedKdf = archiveBytes.toString(Charsets.UTF_8)
+            .replace("PBKDF2WithHmacSHA256", "WeakKDF")
+            .toByteArray(Charsets.UTF_8)
+        assertTrue(BackupArchiveCodec.open(tamperedKdf, "correct-phrase-123").isFailure)
     }
 }

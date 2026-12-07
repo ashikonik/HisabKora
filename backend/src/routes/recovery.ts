@@ -1,9 +1,10 @@
 import type { FastifyInstance } from 'fastify';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/index.js';
 import { users } from '../db/schema.js';
-import { hashPassword, verifyPassword } from '../security/password.js';
+import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from '../security/password.js';
+import { verifyAuthenticatedUser } from '../security/jwtAuth.js';
 import {
   generateRecoveryCode,
   hashRecoveryCode,
@@ -40,6 +41,7 @@ export async function recoveryRoutes(
       .limit(1);
 
     if (!user?.recoveryCodeHash) {
+      await verifyRecoveryCode(body.data.recoveryCode, DUMMY_PASSWORD_HASH);
       return reply.code(401).send({ error: 'invalid_recovery_code' });
     }
 
@@ -57,6 +59,7 @@ export async function recoveryRoutes(
       .set({
         passwordHash: nextPasswordHash,
         recoveryCodeHash: nextRecoveryHash,
+        tokenVersion: sql`${users.tokenVersion} + 1`,
       })
       .where(eq(users.id, user.id));
 
@@ -67,11 +70,8 @@ export async function recoveryRoutes(
   });
 
   app.post('/api/v1/auth/regenerate-recovery', async (req, reply) => {
-    try {
-      await req.jwtVerify();
-    } catch {
-      return reply.code(401).send({ error: 'unauthorized' });
-    }
+    await verifyAuthenticatedUser(db, req, reply);
+    if (reply.sent) return;
 
     const userId = (req.user as { sub: string }).sub;
     const nextRecoveryCode = generateRecoveryCode();
@@ -91,11 +91,8 @@ export async function recoveryRoutes(
   });
 
   app.post('/api/v1/auth/change-password', async (req, reply) => {
-    try {
-      await req.jwtVerify();
-    } catch {
-      return reply.code(401).send({ error: 'unauthorized' });
-    }
+    await verifyAuthenticatedUser(db, req, reply);
+    if (reply.sent) return;
 
     const userId = (req.user as { sub: string }).sub;
     const body = ChangePasswordSchema.safeParse(req.body);
@@ -114,7 +111,13 @@ export async function recoveryRoutes(
     }
 
     const newHash = await hashPassword(body.data.newPassword);
-    await db.update(users).set({ passwordHash: newHash }).where(eq(users.id, userId));
+    await db
+      .update(users)
+      .set({
+        passwordHash: newHash,
+        tokenVersion: sql`${users.tokenVersion} + 1`,
+      })
+      .where(eq(users.id, userId));
 
     return reply.code(200).send({ ok: true });
   });

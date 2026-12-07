@@ -56,7 +56,8 @@ yarn-error.log*
 .temp/
 
 # ── Tool state ────────────────────────────────────────────────────────────────
-# The verifier writes run records here and the orchestrator writes its board
-# here. Both are per-checkout state, not source.
+# The verifier writes run records here, the orchestrator writes its board here,
+# and local .agents/ contains checkout-only helper prompts. None are product source.
 .verifier/
 .orchestrator/
+.agents/

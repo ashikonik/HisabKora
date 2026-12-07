@@ -304,10 +304,12 @@ private fun MonthAtGlanceCard(
                 )
                 if (incomeMinor > 0L) {
                     val savingsPct = ((netMinor.toDouble() / incomeMinor.toDouble()) * 100.0).roundToInt()
+                    val label = if (savingsPct >= 0) "$savingsPct% saved" else "${-savingsPct}% deficit"
+                    val labelColor = if (savingsPct >= 0) MaterialTheme.colorScheme.primary else expenseTextColor()
                     Text(
-                        text = "$savingsPct% saved",
+                        text = label,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = labelColor,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }

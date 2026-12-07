@@ -45,10 +45,10 @@ object AnalyticsAggregator {
         val prevMonth = month.minusMonths(1)
         val prevTxs = allTransactions.filter { YearMonth.from(it.occurredAt.atZone(zone)) == prevMonth }
 
-        val totalIncome = monthTxs.filter { it.kind == TransactionKind.INCOME }.sumOf { it.amountMinor }
-        val totalExpense = monthTxs.filter { it.kind == TransactionKind.EXPENSE }.sumOf { it.amountMinor }
-        val prevIncome = prevTxs.filter { it.kind == TransactionKind.INCOME }.sumOf { it.amountMinor }
-        val prevExpense = prevTxs.filter { it.kind == TransactionKind.EXPENSE }.sumOf { it.amountMinor }
+        val totalIncome = monthTxs.filter { it.kind == TransactionKind.INCOME }.sumOf { safeAbs(it.amountMinor) }
+        val totalExpense = monthTxs.filter { it.kind == TransactionKind.EXPENSE }.sumOf { safeAbs(it.amountMinor) }
+        val prevIncome = prevTxs.filter { it.kind == TransactionKind.INCOME }.sumOf { safeAbs(it.amountMinor) }
+        val prevExpense = prevTxs.filter { it.kind == TransactionKind.EXPENSE }.sumOf { safeAbs(it.amountMinor) }
 
         val expenseGroups = monthTxs
             .filter { it.kind == TransactionKind.EXPENSE }
@@ -56,8 +56,8 @@ object AnalyticsAggregator {
 
         val breakdown = expenseGroups.entries
             .map { (cat, rows) ->
-                val sum = rows.sumOf { it.amountMinor }
-                val share = if (totalExpense > 0L) sum.toFloat() / totalExpense.toFloat() else 0f
+                val sum = rows.sumOf { safeAbs(it.amountMinor) }
+                val share = if (totalExpense > 0L) (sum.toDouble() / totalExpense.toDouble()).toFloat() else 0f
                 CategoryBreakdownItem(
                     category = cat,
                     amountMinor = sum,
@@ -73,10 +73,11 @@ object AnalyticsAggregator {
         for (tx in monthTxs) {
             val day = tx.occurredAt.atZone(zone).dayOfMonth
             if (day in 1..daysInMonth) {
+                val amt = safeAbs(tx.amountMinor)
                 if (tx.kind == TransactionKind.INCOME) {
-                    dailyIncome[day] += tx.amountMinor
+                    dailyIncome[day] += amt
                 } else {
-                    dailyExpense[day] += tx.amountMinor
+                    dailyExpense[day] += amt
                 }
             }
         }
@@ -100,4 +101,6 @@ object AnalyticsAggregator {
             transactions = monthTxs,
         )
     }
+
+    private fun safeAbs(v: Long): Long = if (v == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(v)
 }

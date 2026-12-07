@@ -1,5 +1,8 @@
 package com.hisabkora.app.presentation.entry
 
+import com.hisabkora.app.domain.category.CategoryResolver
+import com.hisabkora.app.domain.category.CategoryRuleRepository
+import com.hisabkora.app.domain.category.MerchantCategoryRule
 import com.hisabkora.app.domain.model.AccountTag
 import com.hisabkora.app.domain.model.Transaction
 import com.hisabkora.app.domain.model.TransactionCategory
@@ -10,6 +13,7 @@ import com.hisabkora.app.sync.FakeSyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
@@ -192,6 +196,40 @@ class EntryViewModelTest {
         assertEquals(TransactionCategory.SHOPPING, updated?.category)
         assertEquals(AccountTag.BKASH, updated?.accountTag)
         assertTrue(viewModel.events.value is EntryEvent.Saved)
+    }
+
+    @Test
+    fun `sub-paisa amount rounding to zero triggers AMOUNT_INVALID`() = runTest(testDispatcher) {
+        viewModel.onAmountChange("0.001")
+        viewModel.onMerchantChange("Tea")
+        viewModel.onSave()
+
+        assertTrue(
+            EntryUiState.Errors.isActive(
+                viewModel.state.value.errors,
+                EntryUiState.Errors.AMOUNT_INVALID,
+            ),
+        )
+        assertEquals(0, repo.addCallCount)
+    }
+
+    @Test
+    fun `saved merchant rule takes priority over keyword inference on save`() = runTest(testDispatcher) {
+        val rules = object : CategoryRuleRepository {
+            override fun observeAll(): Flow<List<MerchantCategoryRule>> = MutableStateFlow(emptyList())
+            override suspend fun findCategory(merchant: String): TransactionCategory? =
+                if (CategoryResolver.normalizeMerchantKey(merchant) == "pathao") TransactionCategory.FOOD else null
+            override suspend fun saveRule(merchant: String, category: TransactionCategory) {}
+            override suspend fun deleteRule(merchantKey: String) {}
+            override suspend fun replaceAll(rules: List<MerchantCategoryRule>) {}
+        }
+        val vm = EntryViewModel(repo, fixedClock, scheduler, rules)
+        vm.onAmountChange("150")
+        vm.onMerchantChange("Pathao") // keyword infers TRANSPORT, saved rule prefers FOOD
+        vm.onSave()
+        advanceUntilIdle()
+
+        assertEquals(TransactionCategory.FOOD, repo.observeAll().first().single().category)
     }
 }
 

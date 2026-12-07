@@ -1,3 +1,4 @@
+import { localDateKey } from './money';
 import { ACCOUNT_LABELS, CATEGORY_LABELS, type ApiTransaction } from '../types';
 
 const encoder = new TextEncoder();
@@ -89,13 +90,14 @@ export function buildTransactionsPdf(
       ops.push(pdfLine(40, y, 'F1', 10, 'No transactions in selected period.'));
     } else {
       for (const tx of chunk) {
-        const date = tx.occurredAt.slice(0, 10).padEnd(11, ' ');
+        const date = localDateKey(tx.occurredAt).padEnd(11, ' ');
         const merchant = truncate(tx.merchant, 23).padEnd(24, ' ');
         const category = truncate(CATEGORY_LABELS[tx.category] ?? tx.category, 15).padEnd(16, ' ');
         const account = truncate(ACCOUNT_LABELS[tx.accountTag] ?? tx.accountTag, 11).padEnd(12, ' ');
         const kind = tx.kind.padEnd(8, ' ');
         const src = tx.source.padEnd(7, ' ');
-        const amt = formatBdtAscii(tx.amountMinor, true);
+        const signedMinor = tx.kind === 'INCOME' ? Math.abs(tx.amountMinor) : -Math.abs(tx.amountMinor);
+        const amt = formatBdtAscii(signedMinor, true);
         ops.push(
           pdfLine(40, y, 'F1', 8.5, `${date} ${merchant} ${category} ${account} ${kind} ${src} ${amt}`),
         );

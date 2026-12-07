@@ -2,6 +2,7 @@ package com.hisabkora.app.presentation.entry
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.hisabkora.app.data.mapper.toPositiveMinorOrNull
 import com.hisabkora.app.domain.category.CategoryResolver
 import com.hisabkora.app.domain.category.CategoryRuleRepository
 import com.hisabkora.app.domain.model.AccountTag
@@ -153,7 +154,8 @@ class EntryViewModel @Inject constructor(
         val errs = mutableListOf<EntryUiState.Errors>()
         if (amountText.isEmpty()) errs += EntryUiState.Errors.AMOUNT_REQUIRED
         val amount = runCatching { BigDecimal(amountText) }.getOrNull()
-        if (amountText.isNotEmpty() && (amount == null || amount.signum() <= 0)) {
+        val validMinor = amount?.let(::toPositiveMinorOrNull)
+        if (amountText.isNotEmpty() && (amount == null || validMinor == null)) {
             errs += EntryUiState.Errors.AMOUNT_INVALID
         }
         if (merchant.isEmpty()) errs += EntryUiState.Errors.MERCHANT_REQUIRED
@@ -169,7 +171,7 @@ class EntryViewModel @Inject constructor(
         val cleanNote = s.note.takeIf { it.isNotBlank() }
 
         viewModelScope.launch {
-            val chosenCategory = if (s.categoryExplicitlyChosen || s.category != TransactionCategory.UNCATEGORISED) {
+            val chosenCategory = if (s.categoryExplicitlyChosen) {
                 s.category
             } else {
                 categoryRules?.findCategory(merchant)

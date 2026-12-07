@@ -9,6 +9,7 @@
     "typecheck": "npm --prefix backend run typecheck && npm --prefix web run typecheck",
     "lint": "npm --prefix backend run lint",
     "build": "npm --prefix backend run build && npm --prefix web run build",
+    "check": "npm run typecheck && npm run lint && npm run test:web && npm run build",
     "build:android": "cd android && ./gradlew assembleDebug",
     "stack:up": "docker compose -f infra/docker-compose.yml up -d",
     "stack:down": "docker compose -f infra/docker-compose.yml down"

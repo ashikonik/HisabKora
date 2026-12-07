@@ -27,7 +27,8 @@ object Money {
      * e.g. 12345 → "৳123.45"; -12345 → "−৳123.45" (true minus, U+2212).
      */
     fun format(minor: Long): String {
-        val magnitude = BigDecimal(kotlin.math.abs(minor))
+        val magnitude = BigDecimal.valueOf(minor)
+            .abs()
             .movePointLeft(2)
             .setScale(2, RoundingMode.HALF_UP)
         val prefix = if (minor < 0) "−" else ""
@@ -42,7 +43,8 @@ object Money {
      */
     fun formatSignedByKind(minor: Long, kind: TransactionKind): String {
         val sign = if (kind == TransactionKind.INCOME) "+" else "−"
-        val magnitude = BigDecimal(kotlin.math.abs(minor))
+        val magnitude = BigDecimal.valueOf(minor)
+            .abs()
             .movePointLeft(2)
             .setScale(2, RoundingMode.HALF_UP)
         return "$sign$SYMBOL${groupingFormat.format(magnitude)}"

@@ -131,6 +131,52 @@ class DashboardViewModelTest {
         job.cancel()
     }
 
+    @Test
+    fun `unfiltered and account-filtered hero balances align with SMS-anchored AccountsBalanceCalculator`() = runTest {
+        val job = launch { viewModel.state.collect { } }
+        advanceUntilIdle()
+
+        repo.emit(
+            listOf(
+                Transaction(
+                    id = UUID.randomUUID(),
+                    kind = TransactionKind.EXPENSE,
+                    amountMinor = 50_000L,
+                    currency = "BDT",
+                    merchant = "bKash Payment",
+                    note = null,
+                    occurredAt = Instant.parse("2026-10-10T10:00:00Z"),
+                    source = com.hisabkora.app.domain.model.TransactionSource.SMS,
+                    category = TransactionCategory.SHOPPING,
+                    accountTag = AccountTag.BKASH,
+                    reportedBalanceMinor = 500_000L,
+                ),
+                Transaction(
+                    id = UUID.randomUUID(),
+                    kind = TransactionKind.EXPENSE,
+                    amountMinor = 10_000L,
+                    feeMinor = 500L,
+                    currency = "BDT",
+                    merchant = "Cash Snack",
+                    note = null,
+                    occurredAt = Instant.parse("2026-10-10T12:00:00Z"),
+                    source = com.hisabkora.app.domain.model.TransactionSource.MANUAL,
+                    category = TransactionCategory.FOOD,
+                    accountTag = AccountTag.CASH,
+                ),
+            ),
+        )
+        advanceUntilIdle()
+
+        // Combined: 500,000 (bKash anchor) - 10,500 (cash + fee) = 489,500
+        assertEquals(489_500L, viewModel.state.value.balanceMinor)
+
+        viewModel.onSelectAccount(AccountTag.BKASH)
+        advanceUntilIdle()
+        assertEquals(500_000L, viewModel.state.value.balanceMinor)
+        job.cancel()
+    }
+
     private fun txn(
         kind: TransactionKind,
         amountMinor: Long,

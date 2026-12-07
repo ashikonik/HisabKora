@@ -279,4 +279,14 @@ class DefaultReceiptParserTest {
         val raw = "CITY MART\nTOTAL 100.00"
         assertEquals(raw, parse(raw).rawText)
     }
+
+    @Test
+    fun `supports two-digit explicit totals, prefers decimals over invoice ids, and demotes spaced sub total`() {
+        val twoDigit = parse("TEA SHOP\nTotal: 85")
+        assertEquals(8_500L, twoDigit.amountMinor)
+        assertEquals(Confidence.HIGH, twoDigit.confidence.amount)
+
+        val invoiceAndTotal = parse("CITY MART\nSub total 300.00\nTotal (Inv #123456): 450.00")
+        assertEquals(45_000L, invoiceAndTotal.amountMinor)
+    }
 }

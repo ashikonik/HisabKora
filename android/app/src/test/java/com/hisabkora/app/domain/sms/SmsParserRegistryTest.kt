@@ -154,5 +154,22 @@ class SmsParserRegistryTest {
             fallbackNow,
         )
         assertNull(unknownUnparsed)
+
+        // Bank A/C debit mentioning bKash must remain BANK rather than being hijacked by BkashSmsParser
+        val bankToBkash = SmsParserRegistry.parse(
+            "BRACBANK",
+            "Your A/C ****1122 debited Tk 500.00 for transfer to bKash. Avl Bal: Tk 12,000.00",
+            fallbackNow,
+        )!!
+        assertEquals(TransactionKind.EXPENSE, bankToBkash.kind)
+        assertEquals(AccountTag.BANK, bankToBkash.accountTag)
+
+        // Nagad payment alert containing "received" word must classify as EXPENSE
+        val nagadMerchantReceived = SmsParserRegistry.parse(
+            "NAGAD",
+            "Payment of Tk 300.00 to Store received successfully. Balance: Tk 1,700.00",
+            fallbackNow,
+        )!!
+        assertEquals(TransactionKind.EXPENSE, nagadMerchantReceived.kind)
     }
 }

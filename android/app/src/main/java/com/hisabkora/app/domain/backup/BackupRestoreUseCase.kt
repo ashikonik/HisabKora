@@ -12,7 +12,12 @@ import com.hisabkora.app.data.db.SyncStateDao
 import com.hisabkora.app.data.db.SyncStateEntity
 import com.hisabkora.app.data.db.TransactionDao
 import com.hisabkora.app.data.db.TransactionEntity
+import com.hisabkora.app.domain.model.AccountTag
+import com.hisabkora.app.domain.model.TransactionCategory
+import com.hisabkora.app.domain.model.TransactionKind
+import com.hisabkora.app.domain.model.TransactionSource
 import com.hisabkora.app.domain.sync.SyncStatus
+import com.hisabkora.app.sync.SyncAnchorRepository
 import com.hisabkora.app.sync.SyncScheduler
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -33,11 +38,15 @@ class BackupRestoreUseCase @Inject constructor(
     private val prefs: BackupPreferences,
     private val driveClient: DriveAppDataClient,
     private val syncScheduler: SyncScheduler,
+    private val syncAnchors: SyncAnchorRepository,
     private val io: CoroutineDispatcher,
 ) {
 
     suspend fun exportEncryptedSnapshot(passphrase: String): Result<ByteArray> = withContext(io) {
-        val txs = transactionDao.getAll().map { tx ->
+        val (rawTxs, rawRules) = db.withTransaction {
+            transactionDao.getAll() to ruleDao.getAll()
+        }
+        val txs = rawTxs.map { tx ->
             BackupTransactionDto(
                 id = tx.id,
                 kind = tx.kind,
@@ -57,7 +66,7 @@ class BackupRestoreUseCase @Inject constructor(
                 updatedAtMillis = tx.updatedAtMillis,
             )
         }
-        val rules = ruleDao.getAll().map { r ->
+        val rules = rawRules.map { r ->
             BackupRuleDto(
                 merchantKey = r.merchantKey,
                 displayMerchant = r.displayMerchant,
@@ -82,31 +91,45 @@ class BackupRestoreUseCase @Inject constructor(
             return@withContext Result.failure(err)
         }
 
-        val txEntities = payload.transactions.map { dto ->
+        val txEntities = payload.transactions.mapNotNull { dto ->
+            val kind = runCatching { TransactionKind.valueOf(dto.kind) }.getOrNull() ?: return@mapNotNull null
+            val mag = if (dto.amountMinor == Long.MIN_VALUE) Long.MAX_VALUE else kotlin.math.abs(dto.amountMinor)
+            if (mag == 0L || dto.merchant.isBlank()) return@mapNotNull null
+            val signedMinor = if (kind == TransactionKind.INCOME) mag else -mag
+            val category = runCatching { TransactionCategory.valueOf(dto.category) }
+                .getOrDefault(TransactionCategory.UNCATEGORISED)
+            val accountTag = runCatching { AccountTag.valueOf(dto.accountTag) }
+                .getOrDefault(AccountTag.CASH)
+            val source = runCatching { TransactionSource.valueOf(dto.source) }
+                .getOrDefault(TransactionSource.MANUAL)
+
             TransactionEntity(
                 id = dto.id,
-                kind = dto.kind,
-                amountMinor = dto.amountMinor,
-                currency = dto.currency,
-                merchant = dto.merchant,
-                note = dto.note,
+                kind = kind.name,
+                amountMinor = signedMinor,
+                currency = dto.currency.takeIf { it.length == 3 } ?: "BDT",
+                merchant = dto.merchant.trim(),
+                note = dto.note?.trim()?.takeIf { it.isNotEmpty() },
                 occurredAtMillis = dto.occurredAtMillis,
-                source = dto.source,
-                category = dto.category,
-                accountTag = dto.accountTag,
-                txnId = dto.txnId,
-                feeMinor = dto.feeMinor,
+                source = source.name,
+                category = category.name,
+                accountTag = accountTag.name,
+                txnId = dto.txnId?.trim()?.takeIf { it.isNotEmpty() },
+                feeMinor = dto.feeMinor.coerceAtLeast(0L),
                 reportedBalanceMinor = dto.reportedBalanceMinor,
                 needsReview = dto.needsReview,
                 receiptPath = dto.receiptPath?.takeIf { path -> java.io.File(path).exists() },
                 updatedAtMillis = dto.updatedAtMillis,
             )
         }
-        val ruleEntities = payload.categoryRules.map { r ->
+        val ruleEntities = payload.categoryRules.mapNotNull { r ->
+            if (r.merchantKey.isBlank()) return@mapNotNull null
+            val category = runCatching { TransactionCategory.valueOf(r.category) }
+                .getOrDefault(TransactionCategory.UNCATEGORISED)
             MerchantCategoryRuleEntity(
                 merchantKey = r.merchantKey,
-                displayMerchant = r.displayMerchant,
-                category = r.category,
+                displayMerchant = r.displayMerchant.ifBlank { r.merchantKey },
+                category = category.name,
                 updatedAtMillis = r.updatedAtMillis,
             )
         }
@@ -116,6 +139,17 @@ class BackupRestoreUseCase @Inject constructor(
                 transactionDao.deleteAll()
                 syncStateDao.deleteAll()
                 ruleDao.deleteAll()
+            } else {
+                // Prevent UNIQUE(txn_id) REPLACE from dropping an unrelated UUID
+                // row silently and leaving its old sync_state row as a tombstone.
+                for (entity in txEntities) {
+                    val key = entity.txnId ?: continue
+                    val collision = transactionDao.getByTxnId(key)
+                    if (collision != null && collision.id != entity.id) {
+                        transactionDao.deleteById(collision.id)
+                        syncStateDao.deleteById(collision.id)
+                    }
+                }
             }
             if (txEntities.isNotEmpty()) {
                 transactionDao.upsertAll(txEntities)
@@ -133,6 +167,9 @@ class BackupRestoreUseCase @Inject constructor(
             for (rule in ruleEntities) {
                 ruleDao.upsert(rule)
             }
+        }
+        if (replaceExisting) {
+            syncAnchors.clear()
         }
         syncScheduler.enqueueNow()
         Result.success(

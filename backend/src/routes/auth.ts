@@ -3,8 +3,8 @@ import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { Database } from '../db/index.js';
 import { users } from '../db/schema.js';
-import { hashPassword, verifyPassword } from '../security/password.js';
-
+import { hashPassword, verifyPassword, DUMMY_PASSWORD_HASH } from '../security/password.js';
+import { isPgUniqueViolation } from '../security/jwtAuth.js';
 import { generateRecoveryCode, hashRecoveryCode } from '../security/recoveryCode.js';
 
 const RegisterSchema = z.object({
@@ -47,19 +47,31 @@ export async function authRoutes(
     const recoveryCode = generateRecoveryCode();
     const recoveryCodeHash = await hashRecoveryCode(recoveryCode);
 
-    const [created] = await db
-      .insert(users)
-      .values({
-        email: body.data.email,
-        passwordHash,
-        recoveryCodeHash,
-        ...(body.data.displayName !== undefined ? { displayName: body.data.displayName } : {}),
-      })
-      .returning({ id: users.id, email: users.email });
+    let created: { id: string; email: string; tokenVersion: number } | undefined;
+    try {
+      [created] = await db
+        .insert(users)
+        .values({
+          email: body.data.email,
+          passwordHash,
+          recoveryCodeHash,
+          ...(body.data.displayName !== undefined ? { displayName: body.data.displayName } : {}),
+        })
+        .returning({ id: users.id, email: users.email, tokenVersion: users.tokenVersion });
+    } catch (err) {
+      if (isPgUniqueViolation(err)) {
+        return reply.code(409).send({ error: 'email_taken' });
+      }
+      throw err;
+    }
 
     if (!created) throw new Error('user_insert_returned_no_row');
 
-    const token = await reply.jwtSign({ sub: created.id, email: created.email });
+    const token = await reply.jwtSign({
+      sub: created.id,
+      email: created.email,
+      ver: created.tokenVersion,
+    });
     return reply.code(201).send({
       token,
       user: { id: created.id, email: created.email },
@@ -78,22 +90,27 @@ export async function authRoutes(
         id: users.id,
         email: users.email,
         passwordHash: users.passwordHash,
+        tokenVersion: users.tokenVersion,
       })
       .from(users)
       .where(eq(users.email, body.data.email))
       .limit(1);
 
     if (!user) {
-      // Same shape as the wrong-password case so the response time doesn't
-      // leak which one occurred.
-      await verifyPassword(body.data.password, 'scrypt$1$1$1$00$00');
+      // Run full scrypt verification against valid parameters so unknown-email
+      // lookups match wrong-password response timing.
+      await verifyPassword(body.data.password, DUMMY_PASSWORD_HASH);
       return reply.code(401).send({ error: 'invalid_credentials' });
     }
 
     const ok = await verifyPassword(body.data.password, user.passwordHash);
     if (!ok) return reply.code(401).send({ error: 'invalid_credentials' });
 
-    const token = await reply.jwtSign({ sub: user.id, email: user.email });
+    const token = await reply.jwtSign({
+      sub: user.id,
+      email: user.email,
+      ver: user.tokenVersion,
+    });
     return reply.send({
       token,
       user: { id: user.id, email: user.email },

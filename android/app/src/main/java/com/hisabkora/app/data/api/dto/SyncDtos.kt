@@ -47,5 +47,6 @@ data class SyncResponse(
 
 @Serializable
 data class HealthDto(
+    val status: String = "ok",
     @SerialName("ok") val ok: Boolean = true,
 )

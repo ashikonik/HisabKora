@@ -51,7 +51,10 @@ internal object BkashSmsParser : SmsParser {
 
     override fun supports(sender: String, body: String): Boolean {
         val s = SenderFilter.normalizeSender(sender)
-        return s.contains("BKASH") || body.contains("bKash", ignoreCase = true)
+        if (s.contains("BKASH")) return true
+        val lower = body.lowercase()
+        val looksLikeBankAc = lower.contains("a/c") || lower.contains("account") || lower.contains("card")
+        return !looksLikeBankAc && lower.contains("bkash")
     }
 
     override fun parse(sender: String, body: String, receivedAt: Instant): ParsedSmsTransaction? {
@@ -199,7 +202,10 @@ internal object NagadSmsParser : SmsParser {
 
     override fun supports(sender: String, body: String): Boolean {
         val s = SenderFilter.normalizeSender(sender)
-        return s.contains("NAGAD") || body.contains("Nagad", ignoreCase = true)
+        if (s.contains("NAGAD")) return true
+        val lower = body.lowercase()
+        val looksLikeBankAc = lower.contains("a/c") || lower.contains("account") || lower.contains("card")
+        return !looksLikeBankAc && lower.contains("nagad")
     }
 
     override fun parse(sender: String, body: String, receivedAt: Instant): ParsedSmsTransaction? {
@@ -232,7 +238,7 @@ internal object NagadSmsParser : SmsParser {
                     parserTag = name,
                 )
             }
-            lower.contains("money received") || lower.contains("received") -> {
+            lower.contains("money received") || lower.contains("have received") -> {
                 val from = senderFieldRegex.find(body)?.groupValues?.get(1)
                     ?.let(SmsAmountParser::cleanCounterparty) ?: "Nagad Sender"
                 ParsedSmsTransaction(
@@ -331,6 +337,23 @@ internal object NagadSmsParser : SmsParser {
                     note = "Nagad Send Money",
                     occurredAt = occurredAt,
                     suggestedCategory = null,
+                    parserTag = name,
+                )
+            }
+            lower.contains("received") -> {
+                val from = senderFieldRegex.find(body)?.groupValues?.get(1)
+                    ?.let(SmsAmountParser::cleanCounterparty) ?: "Nagad Sender"
+                ParsedSmsTransaction(
+                    kind = TransactionKind.INCOME,
+                    amountMinor = amt,
+                    feeMinor = fee,
+                    merchant = from,
+                    accountTag = AccountTag.NAGAD,
+                    txnId = txnId,
+                    reportedBalanceMinor = bal,
+                    note = "Nagad Received Money",
+                    occurredAt = occurredAt,
+                    suggestedCategory = TransactionCategory.RECEIVED_MONEY,
                     parserTag = name,
                 )
             }
@@ -570,7 +593,9 @@ internal object BankCardSmsParser : SmsParser {
             ?.let(SmsAmountParser::cleanCounterparty)
             ?.takeIf { !it.startsWith("A/C", ignoreCase = true) && !it.startsWith("Card", ignoreCase = true) }
 
-        return if (isIncome && !isExpense) {
+        val isReversalCredit = lower.contains("reversal") && lower.contains("credited")
+        val isAtmDeposit = lower.contains("deposited") && lower.contains("atm")
+        return if (isIncome && (!isExpense || isReversalCredit || isAtmDeposit)) {
             val isSalary = lower.contains("salary") || lower.contains("payroll")
             val merchant = when {
                 isSalary -> "Salary"

@@ -82,7 +82,7 @@ describe('health', () => {
   it('returns ok without auth', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/v1/health' });
     expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ status: 'ok' });
+    expect(res.json()).toMatchObject({ status: 'ok', ok: true });
   });
 });
 
@@ -675,19 +675,28 @@ describe('transactions', () => {
     });
     expect(replay.statusCode).toBe(401);
 
-    // Logging in with new password works
+    // Old JWT minted before password reset is revoked immediately.
+    const staleRegen = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/regenerate-recovery',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(staleRegen.statusCode).toBe(401);
+
+    // Logging in with new password works and mints a fresh session token.
     const login = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/login',
       payload: { email: 'recover@example.com', password: nextCreds },
     });
     expect(login.statusCode).toBe(200);
+    const freshToken = (login.json() as { token: string }).token;
 
-    // Regenerate recovery + change password using JWT
+    // Regenerate recovery + change password using fresh JWT
     const regen = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/regenerate-recovery',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${freshToken}` },
     });
     expect(regen.statusCode).toBe(200);
     expect(regen.json().recoveryCode).toMatch(/^HKRC-/);
@@ -695,9 +704,79 @@ describe('transactions', () => {
     const chg = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/change-password',
-      headers: { authorization: `Bearer ${token}` },
+      headers: { authorization: `Bearer ${freshToken}` },
       payload: { currentPassword: nextCreds, newPassword: 'final-pass-2026' },
     });
     expect(chg.statusCode).toBe(200);
+
+    // Changing password also revokes the active JWT.
+    const revokedAfterChange = await app.inject({
+      method: 'GET',
+      url: '/api/v1/transactions',
+      headers: { authorization: `Bearer ${freshToken}` },
+    });
+    expect(revokedAfterChange.statusCode).toBe(401);
+  });
+
+  it('pulls backdated offline edits synced after another device cursor via syncedAt', async () => {
+    const token = await authedToken();
+    const idFirst = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+    const idOffline = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc2';
+
+    // Device B syncs at T2 after pushing its own transaction.
+    const deviceBSync1 = await sync(token, {
+      since: null,
+      changes: [change({ id: idFirst, merchant: 'Device B row' })],
+    });
+    expect(deviceBSync1.statusCode).toBe(200);
+    const cursorB = deviceBSync1.json().serverTime as string;
+
+    // Device A later syncs an offline row whose updatedAt predates cursorB (2025).
+    await sync(token, {
+      since: null,
+      changes: [
+        change({
+          id: idOffline,
+          merchant: 'Offline A row',
+          updatedAt: '2025-01-01T00:00:00.000Z',
+        }),
+      ],
+    });
+
+    // Device B pulls with cursorB and must still receive Device A's offline row.
+    const deviceBPull = await sync(token, { since: cursorB, changes: [] });
+    expect(deviceBPull.statusCode).toBe(200);
+    expect(deviceBPull.json().transactions.map((t: { id: string }) => t.id)).toContain(idOffline);
+  });
+
+  it('rejects zero-amount changes on sync and handles percent signs in category rules and search', async () => {
+    const token = await authedToken();
+
+    const zeroSync = await sync(token, {
+      changes: [change({ amountMinor: 0 })],
+    });
+    expect(zeroSync.statusCode).toBe(400);
+
+    const badListQuery = await app.inject({
+      method: 'GET',
+      url: '/api/v1/transactions?limit=0',
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(badListQuery.statusCode).toBe(400);
+
+    const rulePut = await app.inject({
+      method: 'PUT',
+      url: '/api/v1/category-rules',
+      headers: { authorization: `Bearer ${token}` },
+      payload: { merchant: '50% off shop', category: 'SHOPPING' },
+    });
+    expect(rulePut.statusCode).toBe(200);
+
+    const ruleDel = await app.inject({
+      method: 'DELETE',
+      url: `/api/v1/category-rules/${encodeURIComponent('50% off shop')}`,
+      headers: { authorization: `Bearer ${token}` },
+    });
+    expect(ruleDel.statusCode).toBe(200);
   });
 });
