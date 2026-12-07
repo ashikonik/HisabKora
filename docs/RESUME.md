@@ -13,8 +13,9 @@ All WBS Epics (`1.0–6.0`) are implemented in a single unified Android app (com
   - Web exports: pure TypeScript PDF 1.4 (`web/src/lib/exportPdf.ts`) and OOXML ZIP Store `.xlsx` (`web/src/lib/exportXlsx.ts`).
 - **WhatsApp-Style Encrypted Backup & Google Drive (`appDataFolder`):**
   - `BackupArchiveCodec`: PBKDF2WithHmacSHA256 + AES-256-GCM + SHA-256 integrity digest.
-  - `DriveAppDataClient`: OkHttp REST v3 client targeting `spaces=appDataFolder` + PKCE OAuth (`GoogleDriveOAuthHelper`).
-  - `BackupWorker`: WorkManager periodic sync (`Daily` / `Weekly` + Wi-Fi-only constraint), plus local `.hkbak` export/import fallback via SAF.
+  - `DriveAppDataClient`: OkHttp REST v3 client targeting `spaces=appDataFolder` + PKCE OAuth (`GoogleDriveOAuthHelper`, `OAuthPendingCodeStore`), configurable either in-app (`BackupPreferences` `customDriveClientId`) or at build time (`android/local.properties` `hisabkora.googleDriveClientId`).
+  - `BackupWorker`: WorkManager periodic sync (`Daily` / `Weekly` + Wi-Fi-only constraint), plus local `.hkbak` export/import fallback via SAF (users can also choose Drive inside Android's system file picker with zero Cloud setup).
+  - *Future Development:* Google Cloud Console OAuth Client setup is currently left unconfigured (`hisabkora.googleDriveClientId=` blank); see [docs/google-drive-setup.md](google-drive-setup.md) for the exact package IDs, SHA-1s, and optional future migration to Play Services `AuthorizationClient` for an in-app native Google account chooser sheet.
 - **Offline Account Recovery:**
   - One-time `HKRC-...` recovery codes generated on registration (`scrypt`-hashed in `users.recovery_code_hash`), password reset with automatic recovery-code rotation, authenticated password change & code regeneration.
 - **Low-Memory Host Tuning (`7.6 GiB` RAM, `0` swap):**

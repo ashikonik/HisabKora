@@ -125,3 +125,30 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 3. Set an **Encryption Passphrase** (just like WhatsApp's end-to-end encrypted backup—never lose this passphrase, as Drive cannot decrypt your backup without it) and choose frequency (**Daily**, **Weekly**, or **Manual**).
 4. Tap **Back Up Now** and confirm the status updates with timestamp, snapshot size, and `Encrypted on device`.
 5. To verify restore: clear app data or install on a test profile, open **Account & Backup → Restore from Google Drive**, sign in, enter your encryption passphrase, and confirm your transactions and merchant rules reappear cleanly.
+
+---
+
+## Future Development Notes
+
+### Current Capabilities Already Shipped
+- **Zero-Config Google Drive via System File Picker (Works Today):** Without creating any Google Cloud project, users can tap **Export `.hkbak`** or **Restore `.hkbak`** in **Encrypted backup**, open the **☰** drawer in Android's system file picker, and choose **Drive** directly to save or restore encrypted snapshots manually.
+- **In-App + Build-Time Client ID Support:** The full `appDataFolder` REST v3 client (`DriveAppDataClient`), WorkManager periodic scheduler (`BackupWorker`), AES-256-GCM codec (`BackupArchiveCodec`), singleton PKCE lifecycle store (`OAuthPendingCodeStore`), and custom scheme redirect (`${applicationId}:/oauth2redirect`) are already implemented. Both in-app (`BackupScreen`) and build-time (`android/local.properties` `hisabkora.googleDriveClientId`) Client ID entry work out of the box once an OAuth Client ID is supplied.
+
+### Quick Copy-Paste Summary When Setting Up Later
+- **Google Cloud API:** Enable **Google Drive API**
+- **OAuth Scope:** `https://www.googleapis.com/auth/drive.appdata`
+- **Consent Mode:** `External`, add tester Gmail address(es) under **Test users** while in Testing status
+- **Debug Android Client (`app-debug.apk`):**
+  - Package: `com.hisabkora.app.debug`
+  - SHA-1: `8E:8A:10:AB:A3:10:F7:30:9A:DC:9E:23:CA:BF:62:20:8B:64:5C:36`
+  - Redirect URI: `com.hisabkora.app.debug:/oauth2redirect` (enable custom URI scheme)
+- **Release Android Client (`app-release.apk`):**
+  - Package: `com.hisabkora.app`
+  - SHA-1: `6A:34:42:69:0B:5B:54:C0:B2:18:BE:E4:B3:97:D2:59:94:0C:B1:30`
+  - Redirect URI: `com.hisabkora.app:/oauth2redirect` (enable custom URI scheme)
+
+### Planned Enhancement: WhatsApp-Style Native Account Picker Sheet
+Currently `GoogleDriveOAuthHelper` launches the browser OAuth PKCE flow to avoid proprietary Google Play Services SDK dependencies (`libs.versions.toml`). To replace Chrome redirects with an in-app **"Choose a Google account"** bottom sheet matching WhatsApp's native UX:
+1. Still register the Android OAuth Client ID (package + SHA-1) and `drive.appdata` scope in Google Cloud Console (Google requires Cloud registration for all native account pickers as well).
+2. Bake the final Client ID into `android/local.properties` (`hisabkora.googleDriveClientId`) so end users never see a Client ID input.
+3. Optionally integrate `com.google.android.gms:play-services-auth` (`Identity.getAuthorizationClient(context)`) requesting `Scope("https://www.googleapis.com/auth/drive.appdata")`, feeding the returned access/refresh credential directly into `DriveAppDataClient` and `BackupPreferences`.
