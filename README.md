@@ -36,6 +36,7 @@ HisabKora/
 ├── docs/           Active setup/deploy guides + docs/archive/ legacy specs
 ├── scripts/        Toolchain setup + test-backend.mjs helper
 ├── CONTRIBUTING.md Contributor workflow & pre-PR checklist
+├── render.yaml     Render Blueprint for API deployment (mirrors infra/render.yaml)
 └── LICENSE         MIT License
 ```
 

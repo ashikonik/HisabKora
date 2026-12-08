@@ -67,5 +67,5 @@ today).
 
 ## Deploy beyond localhost
 
-- `infra/render.yaml` is a Render Blueprint for the API (free tier).
+- `/render.yaml` (mirrored at `infra/render.yaml`) is the Render Blueprint for the API (free tier).
 - `docs/deploy.md` walks through Neon + Vercel + Render end-to-end.

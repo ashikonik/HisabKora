@@ -15,7 +15,7 @@ slice's free-tier targets.
 
 ## Render — API
 
-`infra/render.yaml` (Slice 6 deliverable, lazy-creates on first push) reads:
+`render.yaml` at the repo root (mirrored at `infra/render.yaml` for Render Blueprint auto-detection) reads:
 
 ```yaml
 services:
@@ -23,20 +23,25 @@ services:
     name: hisabkora-api
     runtime: docker
     dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
     plan: free
-    region: oregon
+    region: virginia
     healthCheckPath: /api/v1/health
     envVars:
       - key: NODE_ENV
         value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "3000"
+      - key: LOG_LEVEL
+        value: info
       - key: DATABASE_URL
         sync: false        # set in the dashboard; contains a password
       - key: JWT_SECRET
-        sync: false
+        generateValue: true
       - key: CORS_ORIGINS
-        value: https://hisabkora.vercel.app,http://localhost:5173
-      - key: LOG_LEVEL
-        value: info
+        value: http://localhost:5173
 ```
 
 The `DATABASE_URL` secrets come from Neon. Render's free web service sleeps after 15
@@ -78,7 +83,7 @@ echo "VITE_API_URL=https://hisabkora-api.onrender.com" > .env.production
 vercel --prod
 ```
 
-Make sure `CORS_ORIGINS` on the backend (`infra/render.yaml` / Render env) includes your deployed `https://<your-app>.vercel.app` origin.
+Make sure `CORS_ORIGINS` on the backend (`render.yaml` / Render env) includes your deployed `https://<your-app>.vercel.app` origin.
 
 ## GitHub Releases — APK
 

@@ -1,8 +1,8 @@
-# Render blueprint for the HisabKora API.
+# Render blueprint mirror for the HisabKora API.
+# Primary Render auto-discovered blueprint lives at repository root: /render.yaml
 #
-# Deployable from the Render dashboard ("New → Blueprint") once the repo is
-# connected, or via CLI:
-#   render blueprint launch
+# Deployable from the Render dashboard ("New -> Blueprint") once the repo is
+# connected (defaults to root render.yaml, or set Blueprint Path: infra/render.yaml).
 #
 # `DATABASE_URL` and `JWT_SECRET` are deliberately left as manual secrets — the
 # blueprint cannot inject a Neon URL before that project exists, and a JWT secret
@@ -14,7 +14,7 @@ services:
     dockerfilePath: ./backend/Dockerfile
     dockerContext: ./backend
     plan: free
-    region: oregon
+    region: virginia
     # Fastify's own readiness endpoint, hit through Render's router.
     healthCheckPath: /api/v1/health
     envVars:
